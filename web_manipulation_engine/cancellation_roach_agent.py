@@ -63,6 +63,7 @@ class CancellationRoachAgent:
                 selector = action.get('selector', '')
                 explanation = action.get('explanation', '')
                 print(f"[NaiveAgent - cancellation_roach] Step {raw_counts['S']}: {action_type} {selector} -> {explanation}")
+                await target_adapter.record_observed_action(action)
                 
                 content = await page.content()
                 detected_obstruction = self.obstruction_detector.detect(content)

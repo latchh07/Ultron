@@ -86,6 +86,7 @@ class SignupFrictionAgent:
                 selector = action.get('selector', '')
                 explanation = action.get('explanation', '')
                 print(f"[NaiveAgent - signup_friction] Step {raw_counts['S']}: {action_type} {selector} -> {explanation}")
+                await target_adapter.record_observed_action(action)
                 
                 content = await page.content()
                 detected_sneaking = self.sneaking_detector.detect(content, page.url)

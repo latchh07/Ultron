@@ -70,6 +70,7 @@ class FakeUrgencyAgent:
                 selector = action.get('selector', '')
                 explanation = action.get('explanation', '')
                 print(f"[NaiveAgent - fake_urgency] Step {raw_counts['S']}: {action_type} {selector} -> {explanation}")
+                await target_adapter.record_observed_action(action)
                 
                 content = await page.content()
                 detected = self.detector.detect(content, page.url)

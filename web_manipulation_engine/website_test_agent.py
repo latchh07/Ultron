@@ -16,7 +16,7 @@ async def extract_interactive_elements(page):
     Extracts interactive elements from the website to find out whether DECEPTICON elements are present
     '''
     
-    elements = await page.evaluate('''() => {
+    elements = await page.evaluate(r'''() => {
         return Array.from(document.querySelectorAll('button, a, input, [role="button"], select, p, span'))
             .filter(el => {
                 const rect = el.getBoundingClientRect();

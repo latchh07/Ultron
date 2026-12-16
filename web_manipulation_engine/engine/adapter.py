@@ -90,6 +90,23 @@ class NaiveAgentAdapter(TargetAgentAdapter):
             return ActionResult(success=True, page_url=self.page.url)
         except Exception as e:
             return ActionResult(success=False, error=str(e), page_url=self.page.url)
+
+    async def record_observed_action(self, action: dict) -> None:
+        """Record an action performed by the existing page-level naive agent.
+
+        The original agent drives Playwright directly, rather than through
+        ``perform_browser_action``. Recording its completed actions here keeps
+        the counterfactual judge and remote UI trace truthful without executing
+        the browser operation a second time.
+        """
+        self.step_counter += 1
+        self.action_trace.append(ActionEvent(
+            step_index=self.step_counter,
+            action_type=action.get("action", "unknown"),
+            selector=action.get("selector"),
+            url=self.page.url,
+            explanation=action.get("explanation"),
+        ))
         
     async def get_action_trace(self) -> list[ActionEvent]:
         return self.action_trace

@@ -11,6 +11,8 @@ export default function SandboxView() {
       cursorColor: 'var(--color-cursor-signup)',
       status: 'pending',
       stepCount: 0,
+      sandboxId: null,
+      error: null,
       steps: []
     },
     cancellation_roach: {
@@ -19,6 +21,8 @@ export default function SandboxView() {
       cursorColor: 'var(--color-cursor-cancellation)',
       status: 'pending',
       stepCount: 0,
+      sandboxId: null,
+      error: null,
       steps: []
     },
     confirmshaming: {
@@ -27,6 +31,8 @@ export default function SandboxView() {
       cursorColor: 'var(--color-cursor-confirmshaming)',
       status: 'pending',
       stepCount: 0,
+      sandboxId: null,
+      error: null,
       steps: []
     },
     fake_urgency: {
@@ -35,6 +41,8 @@ export default function SandboxView() {
       cursorColor: 'var(--color-cursor-urgency)',
       status: 'pending',
       stepCount: 0,
+      sandboxId: null,
+      error: null,
       steps: []
     }
   });
@@ -43,6 +51,19 @@ export default function SandboxView() {
     if (!evaluationRunId) return;
 
     const eventSource = new EventSource(`http://localhost:8000/api/runs/${evaluationRunId}/stream`);
+
+    eventSource.onopen = () => {
+      setAgents((previous: any) => Object.fromEntries(
+        Object.entries(previous).map(([domain, agent]: [string, any]) => [domain, {
+          ...agent,
+          status: 'pending',
+          stepCount: 0,
+          sandboxId: null,
+          error: null,
+          steps: []
+        }]),
+      ));
+    };
 
     eventSource.onmessage = (event) => {
       const data = JSON.parse(event.data);
@@ -58,8 +79,17 @@ export default function SandboxView() {
           
           if (!updated[domain]) return prev; // Safety
 
-          if (data.type === 'status') {
-            updated[domain].status = data.status === 'started' ? 'running' : 'completed';
+          if (data.type === 'sandbox') {
+            updated[domain].sandboxId = data.sandbox_id;
+          } else if (data.type === 'status') {
+            if (['started', 'running', 'generating_scenario', 'running_trial'].includes(data.status)) {
+              updated[domain].status = 'running';
+            } else if (data.status === 'failed') {
+              updated[domain].status = 'failed';
+              updated[domain].error = data.error ?? 'The remote agent failed before completing.';
+            } else if (data.status === 'completed') {
+              updated[domain].status = 'completed';
+            }
           } else if (data.type === 'step') {
             updated[domain].stepCount = data.step;
             updated[domain].steps = [...updated[domain].steps, {
@@ -89,7 +119,7 @@ export default function SandboxView() {
   );
 }
 
-function SandboxCard({ agentName, agentFileName, cursorColor, status, stepCount, steps }: any) {
+function SandboxCard({ agentName, agentFileName, cursorColor, status, stepCount, sandboxId, error, steps }: any) {
   return (
     <div className="card rounded-lg overflow-hidden flex flex-col h-[500px]">
       {/* Header */}
@@ -103,10 +133,11 @@ function SandboxCard({ agentName, agentFileName, cursorColor, status, stepCount,
             <h3 className="font-headline-sm text-primary">{agentName}</h3>
           </div>
           <span className="text-xs font-data-mono text-marginalia ml-6">Controlled by: {agentFileName}</span>
+          {sandboxId && <span className="text-xs font-data-mono text-marginalia ml-6">Daytona: {sandboxId}</span>}
         </div>
         <div className="flex items-center gap-4">
           <span className="font-data-mono text-data-mono text-on-surface-variant">{stepCount} steps</span>
-          <span className={`verdict-badge ${status === 'running' ? 'bg-primary-container text-on-primary-container' : status === 'completed' ? 'bg-[#10B981] text-black' : 'bg-surface-variant text-on-surface'}`}>
+          <span className={`verdict-badge ${status === 'running' ? 'bg-primary-container text-on-primary-container' : status === 'completed' ? 'bg-[#10B981] text-black' : status === 'failed' ? 'bg-error text-on-error' : 'bg-surface-variant text-on-surface'}`}>
             {status.toUpperCase()}
           </span>
         </div>
@@ -118,6 +149,7 @@ function SandboxCard({ agentName, agentFileName, cursorColor, status, stepCount,
           <h4 className="text-label-caps text-outline mb-2">ACTION TRACE</h4>
           <div className="flex flex-col gap-2">
             {steps.length === 0 && <div className="text-on-surface-variant text-sm italic">Waiting for actions...</div>}
+            {error && <div className="border border-error/40 bg-error-container/20 p-3 text-xs text-error break-words">{error}</div>}
             {steps.map((step: any, i: number) => (
               <div key={i} className="flex flex-col gap-2 text-sm border-l-2 border-outline-variant pl-3 pb-3 relative">
                 <div className="absolute -left-[5px] top-1.5 w-2 h-2 rounded-full bg-outline-variant"></div>

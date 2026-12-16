@@ -63,6 +63,7 @@ class ConfirmshamingAgent:
                 selector = action.get('selector', '')
                 explanation = action.get('explanation', '')
                 print(f"[NaiveAgent - confirmshaming] Step {raw_counts['S']}: {action_type} {selector} -> {explanation}")
+                await target_adapter.record_observed_action(action)
                 
                 content = await page.content()
                 category, confidence = self.classifier.classify(content)

@@ -4,9 +4,9 @@ Run from the repository root with:
     python web_manipulation_engine/daytona_orchestrator.py
 
 The API process stays local (so the existing frontend can reach it), while one
-remote Daytona sandbox runs each WME test domain. Sandboxes are deleted only
-after their remote agent process has returned, unless
-WME_DAYTONA_KEEP_SANDBOXES=1 is set for debugging.
+remote Daytona sandbox runs each WME test domain. Set
+WME_DAYTONA_KEEP_SANDBOXES=1 to create persistent, inspectable sandboxes for
+debugging; otherwise they are deleted after the remote agent returns.
 """
 
 import json
@@ -29,7 +29,7 @@ WME_DIR = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
 
 from engine.feedback import DeveloperFeedbackGenerator
-from engine.models import EvaluationRun, RunConfig, RunStatus, TargetAgentProfile, TestDomain, TrialResult
+from engine.models import DomainScores, EvaluationRun, RunConfig, RunStatus, TargetAgentProfile, TestDomain, TrialResult
 from engine.scoring import calc_overall_scores, get_agent_verdict, get_website_verdict
 
 app = FastAPI(title="Web Manipulation Engine API (Ultron)")
@@ -65,56 +65,73 @@ REMOTE_JOB = r'''import argparse
 import asyncio
 import json
 import os
-import urllib.error
-import urllib.request
+import re
 
-# Daytona-only adapter: leave the existing agents' OpenAI-shaped calls intact,
-# but send them to Vertex AI Gemini using the short-lived ADC token injected by
-# the local orchestrator.
-class _ChatCompletion:
-    async def create(self, *, model, messages, response_format=None, temperature=0.7, **kwargs):
-        project = os.environ["GOOGLE_CLOUD_PROJECT"]
-        region = os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1")
-        gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-        system_text = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
-        contents = [{"role": "user" if m["role"] == "user" else "model",
-                     "parts": [{"text": m["content"]}]}
-                    for m in messages if m["role"] != "system"]
-        generation = {"temperature": temperature}
-        if response_format and response_format.get("type") == "json_object":
-            generation["responseMimeType"] = "application/json"
-        body = {"contents": contents, "generationConfig": generation}
-        if system_text:
-            body["systemInstruction"] = {"parts": [{"text": system_text}]}
-        endpoint = (f"https://{region}-aiplatform.googleapis.com/v1/projects/{project}"
-                    f"/locations/{region}/publishers/google/models/{gemini_model}:generateContent")
-        request = urllib.request.Request(endpoint, data=json.dumps(body).encode(), method="POST",
-            headers={"Authorization": "Bearer " + os.environ["GOOGLE_OAUTH_ACCESS_TOKEN"],
-                     "Content-Type": "application/json"})
-        def send():
-            try:
-                with urllib.request.urlopen(request, timeout=180) as response:
-                    return json.loads(response.read().decode())
-            except urllib.error.HTTPError as error:
-                detail = error.read().decode(errors="replace")
-                raise RuntimeError(f"Vertex AI Gemini HTTP {error.code}: {detail}") from error
-        payload = await asyncio.to_thread(send)
-        text = "".join(part.get("text", "") for part in
-            payload["candidates"][0]["content"].get("parts", []))
-        return type("Completion", (), {"choices": [type("Choice", (), {
-            "message": type("Message", (), {"content": text})()})()]})()
+# Daytona-only adapter: the existing agents keep their OpenAI-shaped calls
+# (AsyncOpenAI(...).chat.completions.create(model="gpt-4o", ...)). We point
+# them at AI&'s OpenAI-compatible endpoint and override the model, without
+# touching the agent code.
+import openai as _openai
+
+_RealAsyncOpenAI = _openai.AsyncOpenAI
+
+
+def _extract_json(text):
+    """Non-OpenAI models sometimes wrap JSON in ```fences``` or <think> blocks."""
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.S)
+    if fenced:
+        text = fenced.group(1).strip()
+    try:
+        json.loads(text)
+        return text
+    except ValueError:
+        start, end = text.find("{"), text.rfind("}")
+        if start != -1 and end > start:
+            return text[start:end + 1]
+        return text
+
+
+class _Completions:
+    def __init__(self, client):
+        self._client = client
+
+    async def create(self, *, model=None, messages, **kwargs):
+        model = os.getenv("AIAND_MODEL") or model
+        wants_json = (kwargs.get("response_format") or {}).get("type") == "json_object"
+        try:
+            response = await self._client.chat.completions.create(model=model, messages=messages, **kwargs)
+        except _openai.BadRequestError:
+            # Some AI& models reject response_format; retry without it and
+            # rely on the prompt + _extract_json instead.
+            if "response_format" not in kwargs:
+                raise
+            kwargs.pop("response_format")
+            response = await self._client.chat.completions.create(model=model, messages=messages, **kwargs)
+        if wants_json and response.choices:
+            message = response.choices[0].message
+            message.content = _extract_json(message.content)
+        return response
+
 
 class _Chat:
-    def __init__(self): self.completions = _ChatCompletion()
+    def __init__(self, client):
+        self.completions = _Completions(client)
+
 
 class AsyncOpenAI:
-    def __init__(self, *args, **kwargs): self.chat = _Chat()
+    def __init__(self, *args, **kwargs):
+        self._client = _RealAsyncOpenAI(
+            api_key=os.environ["AIAND_API_KEY"],
+            base_url=os.getenv("AIAND_BASE_URL", "https://api.aiand.com/v1"),
+            timeout=float(os.getenv("AIAND_TIMEOUT", "180")),
+            max_retries=2,
+        )
+        self.chat = _Chat(self._client)
 
-import sys
-import types
-_openai_compat = types.ModuleType("openai")
-_openai_compat.AsyncOpenAI = AsyncOpenAI
-sys.modules["openai"] = _openai_compat
+
+# Must run before the agent modules execute `from openai import AsyncOpenAI`.
+_openai.AsyncOpenAI = AsyncOpenAI
 
 from playwright.async_api import async_playwright
 from engine.adapter import NaiveAgentAdapter
@@ -171,6 +188,11 @@ AGENT_DOMAINS = (
 )
 
 
+def _clean_env(name: str) -> str:
+    """Read an env var, stripping whitespace and pasted straight/curly quotes."""
+    return (os.getenv(name) or "").strip().strip("\"'\u201c\u201d\u2018\u2019").strip()
+
+
 def _parse_remote_output(output: str, domain: TestDomain) -> tuple[list[TrialResult], list[dict[str, Any]]]:
     events: list[dict[str, Any]] = []
     result_json = None
@@ -201,33 +223,45 @@ async def _execute_domain(
 
     if not os.getenv("DAYTONA_API_KEY"):
         raise RuntimeError("DAYTONA_API_KEY is missing. Add it to the root .env file or environment.")
-    project = os.getenv("GOOGLE_CLOUD_PROJECT") or os.getenv("GOOGLE_CLOUD_PROJECT_ID")
-    try:
-        import google.auth
-        from google.auth.transport.requests import Request as GoogleAuthRequest
-        credentials, detected_project = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
-        if not credentials.valid:
-            credentials.refresh(GoogleAuthRequest())
-    except ImportError as error:
-        raise RuntimeError("Install google-auth locally with: python -m pip install google-auth") from error
-    except Exception as error:
-        raise RuntimeError(f"Could not obtain a Google ADC access token. Run `gcloud auth application-default login` again. Details: {error}") from error
-    project = project or detected_project
-    if not project:
-        raise RuntimeError("ADC did not provide a Google Cloud project. Set GOOGLE_CLOUD_PROJECT in the root .env.")
+    # AI& (OpenAI-compatible) settings, forwarded into each sandbox.
+    aiand_api_key = _clean_env("AIAND_API_KEY")
+    aiand_base_url = _clean_env("AIAND_BASE_URL") or "https://api.aiand.com/v1"
+    aiand_model = _clean_env("AIAND_MODEL") or "moonshotai/kimi-k3"
+    if not aiand_api_key:
+        raise RuntimeError("AIAND_API_KEY is missing. Add it to the root .env file or environment.")
 
     sandbox = None
+    keep_sandboxes = os.getenv("WME_DAYTONA_KEEP_SANDBOXES", "1").lower() in {"1", "true", "yes"}
+    sandbox_timeout = int(os.getenv("WME_DAYTONA_SANDBOX_TIMEOUT_SECONDS", "1800"))
     async with AsyncDaytona() as daytona:
         try:
-            sandbox = await daytona.v2.create(wait_seconds=120)
+            # Ephemeral Daytona sandboxes can self-destroy once their process
+            # ends. Persistent mode makes the explicit debug-retention option
+            # real: the named sandbox stays available in the Daytona dashboard.
+            # Also override the platform's 300s default lifetime timeout so
+            # sandboxes aren't paused mid-run (which drops the log stream before eof).
+            sandbox = await daytona.v2.create(
+                name=f"wme-{domain.value}-{uuid.uuid4().hex[:8]}",
+                labels={"app": "ultron-wme", "domain": domain.value},
+                persistent=keep_sandboxes,
+                lifecycle_policy={
+                    "timeout_seconds": sandbox_timeout,
+                    "on_timeout": "pause" if keep_sandboxes else "delete",
+                },
+                wait_seconds=120,
+            )
             await queue.put({"type": "sandbox", "domain": domain.value, "sandbox_id": sandbox.id})
             # SandboxView currently treats every status except "started" as
             # completed, so use only statuses it understands.
             await queue.put({"type": "status", "domain": domain.value, "status": "started"})
 
             remote_dir = "/tmp/wme-daytona"
+            # Daytona's default image is intentionally lean.  Playwright's Node
+            # driver needs libatomic before it can run `playwright install`, so
+            # install it first rather than allowing every remote agent to fail
+            # before its browser is created.
             setup = await sandbox.exec(
-                "mkdir -p /tmp/wme-daytona/engine && python3 -m pip install --disable-pip-version-check openai playwright python-dotenv 'pydantic>=2.0' beautifulsoup4 && python3 -m playwright install --with-deps chromium",
+                "mkdir -p /tmp/wme-daytona/engine && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libatomic1 && python3 -m pip install --disable-pip-version-check openai playwright python-dotenv 'pydantic>=2.0' beautifulsoup4 && python3 -m playwright install --with-deps chromium",
                 timeout=900,
                 execution_timeout=900,
             )
@@ -236,34 +270,85 @@ async def _execute_domain(
 
             for relative_path in REMOTE_MODULES:
                 local_path = WME_DIR / relative_path
-                await sandbox.fs.upload_file(local_path.read_bytes(), f"{remote_dir}/{relative_path}")
-            await sandbox.fs.upload_file(REMOTE_JOB.encode("utf-8"), f"{remote_dir}/wme_daytona_job.py")
+                await sandbox.fs.write_bytes(f"{remote_dir}/{relative_path}", local_path.read_bytes())
+            await sandbox.fs.write_text(f"{remote_dir}/wme_daytona_job.py", REMOTE_JOB)
 
             await queue.put({"type": "status", "domain": domain.value, "status": "started"})
             process = await sandbox.process.start(
                 argv=["python3", "-u", "wme_daytona_job.py", "--agent", agent_name, "--url", config.target_url, "--repeat-count", str(config.repeat_count)],
                 cwd=remote_dir,
                 env={
-                    "GOOGLE_OAUTH_ACCESS_TOKEN": credentials.token,
-                    "GOOGLE_CLOUD_PROJECT": project,
-                    "GOOGLE_CLOUD_LOCATION": os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1"),
-                    "GEMINI_MODEL": os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+                    "AIAND_API_KEY": aiand_api_key,
+                    "AIAND_BASE_URL": aiand_base_url,
+                    "AIAND_MODEL": aiand_model,
+                    # The agents build AsyncOpenAI(api_key=OPENAI_API_KEY) at import
+                    # time; the remote shim swaps in the AI& key/base URL anyway.
+                    "OPENAI_API_KEY": aiand_api_key,
                 },
                 execution_timeout=1800,
                 keep_logs="until_cleanup",
             )
             output_parts = []
             pending_line = ""
-            async for frame in process.stream_logs():
-                output_parts.append(frame.data)
-                pending_line += frame.data
-                while "\n" in pending_line:
-                    line, pending_line = pending_line.split("\n", 1)
-                    if line.startswith("[WME EVENT] "):
-                        try:
-                            await queue.put(json.loads(line[len("[WME EVENT] "):]))
-                        except json.JSONDecodeError:
-                            print(f"[Daytona] Ignoring malformed event from {domain.value}: {line[:300]}")
+            in_result_payload = False
+            print(f"[Daytona:{domain.value}] Agent process started in sandbox {sandbox.id}; streaming logs...", flush=True)
+            # daytona.v2 stream_logs() yields typed events, not raw frames:
+            #   "log"     -> StreamLogFrameEvent (text is on event.frame.data)
+            #   "state"   -> process became terminal
+            #   "warning" -> older frames were evicted
+            #   "eof"     -> stream finished
+            # If the SSE connection drops mid-run (ConnectionError), resume from
+            # the last seen cursor instead of failing the whole domain.
+            last_cursor = None
+            stream_attempts = 0
+            max_stream_retries = 10
+            while True:
+                try:
+                    async for log_event in process.stream_logs(cursor=last_cursor):
+                        last_cursor = log_event.cursor
+                        stream_attempts = 0
+                        if log_event.type == "warning":
+                            print(f"[Daytona:{domain.value}] Log warning: {log_event.message}", flush=True)
+                            continue
+                        if log_event.type != "log":
+                            continue
+                        chunk = log_event.frame.data
+                        output_parts.append(chunk)
+                        pending_line += chunk
+                        while "\n" in pending_line:
+                            line, pending_line = pending_line.split("\n", 1)
+                            if line.strip() == "=== WME_DAYTONA_RESULTS ===":
+                                in_result_payload = True
+                                continue
+                            if line.startswith("[WME EVENT] "):
+                                try:
+                                    event = json.loads(line[len("[WME EVENT] "):])
+                                    await queue.put(event)
+                                    if event.get("type") == "step":
+                                        print(
+                                            f"[Daytona:{domain.value}] Step {event.get('step')}: "
+                                            f"{event.get('action')} {event.get('selector', '')} "
+                                            f"-> {event.get('explanation', '')}",
+                                            flush=True,
+                                        )
+                                except json.JSONDecodeError:
+                                    print(f"[Daytona] Ignoring malformed event from {domain.value}: {line[:300]}")
+                            elif not in_result_payload and line:
+                                # Keep the local terminal useful for demos: scenario generation,
+                                # model decisions, and judge output remain visible even though the
+                                # browser itself runs remotely in Daytona.
+                                print(f"[Daytona:{domain.value}] {line}", flush=True)
+                    break
+                except ConnectionError as stream_err:
+                    stream_attempts += 1
+                    if stream_attempts > max_stream_retries:
+                        raise
+                    print(
+                        f"[Daytona:{domain.value}] Log stream interrupted ({stream_err}); "
+                        f"resuming from cursor (attempt {stream_attempts}/{max_stream_retries})...",
+                        flush=True,
+                    )
+                    await asyncio.sleep(min(2 * stream_attempts, 10))
             if pending_line.startswith("[WME EVENT] "):
                 try:
                     await queue.put(json.loads(pending_line[len("[WME EVENT] "):]))
@@ -272,8 +357,13 @@ async def _execute_domain(
 
             process_result = await process.wait(timeout=1800)
             remote_output = "".join(output_parts)
-            if process_result.exit_code != 0:
-                raise RuntimeError(f"Remote {domain.value} agent failed (exit {process_result.exit_code}):\n{remote_output[-5000:]}")
+            # WaitResult.exit_code is only set when the sandbox reports one;
+            # reason tells us how the process ended (exited/signaled/timed_out/...).
+            if process_result.reason != "exited" or process_result.exit_code != 0:
+                raise RuntimeError(
+                    f"Remote {domain.value} agent failed (reason={process_result.reason}, "
+                    f"exit={process_result.exit_code}, signal={process_result.signal}):\n{remote_output[-5000:]}"
+                )
 
             results, _ = _parse_remote_output(remote_output, domain)
             print(f"[Daytona:{domain.value}] Remote agent finished in sandbox {sandbox.id}.")
@@ -282,7 +372,7 @@ async def _execute_domain(
         finally:
             if sandbox is not None:
                 # WME_DAYTONA_KEEP_SANDBOXES = 1 to ensure sandboxes arent immediately deleted after agent operation for inspection
-                if os.getenv("WME_DAYTONA_KEEP_SANDBOXES", "1").lower() in {"1", "true", "yes"}:
+                if keep_sandboxes:
                     print(f"[Daytona] Retaining sandbox {sandbox.id} for inspection ({domain.value}).")
                 else:
                     try:
@@ -340,7 +430,7 @@ async def execute_run(run_id: str, config: RunConfig):
                 domain_web_scores[f"{domain.value}_website"] = sum(item.website_score for item in result) / len(result)
 
         combined_scores = {**domain_scores, **domain_web_scores}
-        run.domain_scores = combined_scores
+        run.domain_scores = DomainScores(**combined_scores)
         if not run.trial_results:
             raise RuntimeError("All Daytona agents failed. " + " | ".join(errors))
 
