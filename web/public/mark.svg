@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs><linearGradient id="g"><stop stop-color="#B64DFF"/><stop offset="1" stop-color="#55B9E4"/></linearGradient></defs>
+  <g fill="url(#g)">
+    <circle cx="24" cy="5" r="3.5"/><circle cx="33.5" cy="7.5" r="3.5"/>
+    <circle cx="40.5" cy="14.5" r="3.5"/><circle cx="43" cy="24" r="3.5"/>
+    <circle cx="40.5" cy="33.5" r="3.5"/><circle cx="33.5" cy="40.5" r="3.5"/>
+    <circle cx="24" cy="43" r="3.5"/><circle cx="14.5" cy="40.5" r="3.5"/>
+    <circle cx="7.5" cy="33.5" r="3.5"/><circle cx="5" cy="24" r="3.5"/>
+    <circle cx="7.5" cy="14.5" r="3.5"/><circle cx="14.5" cy="7.5" r="3.5"/>
+  </g>
+</svg>
