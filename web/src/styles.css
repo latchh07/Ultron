@@ -588,6 +588,7 @@ h3 {
 .trial-form {
   display: grid;
   gap: 20px;
+  margin-top: 16px;
 }
 
 .form-group {
