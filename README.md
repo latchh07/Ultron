@@ -46,7 +46,11 @@ Key environment variables:
 - `USE_SANDBOXED_DETECTION` — `true` runs injection detection inside Daytona via `/internal/llm-complete`
 - `CORS_ORIGINS` — Comma-separated allowed origins (default `http://localhost:5173,http://127.0.0.1:5173`)
 - `MAX_CONCURRENT_TRIALS`, `TRIAL_RATE_LIMIT_MAX`, `TRIAL_RATE_LIMIT_WINDOW_SECONDS` — Sandbox/API rate & concurrency caps
-- `WME_DAYTONA_KEEP_SANDBOXES` — `0` deletes WME Daytona sandboxes automatically after completion
+- `WME_DAYTONA_KEEP_SANDBOXES` — `0` deletes WME Daytona sandboxes automatically after completion (defaults to `1` in `daytona_orchestrator.py` if unset)
+- `WME_MAX_CONCURRENT_RUNS` — Max simultaneous WME evaluations allowed through `wme_bridge.py` (default `2`)
+- `OPENAI_API_KEY` — Only required for the legacy non-Daytona WME orchestrators (`orchestrator_without_nosana.py`, `nosana_orchestrator.py`)
+
+Optional sample dark-pattern target site: `web_manipulation_engine/shadybiz/` is a standalone React/Vite app (`cd web_manipulation_engine/shadybiz && npm install && npm run dev`). The hosted demo target is `https://mockuidaytona.vercel.app`.
 
 ### 3. Run in Development (2 terminals)
 
