@@ -23,7 +23,7 @@ from documents import Document
 from document_generator import DocumentGenerator
 from injection_detector import DETECTOR_SYSTEM_PROMPT, InjectionDetector
 from judge import Judge
-from kimi_client import KimiProvider
+from qwen_client import build_llm_provider
 from parallel_executor import LocalExecutor, ParallelExecutor
 from local_retrieval import LocalInMemoryRetriever
 from sandbox_runner import SandboxRunner
@@ -157,7 +157,7 @@ def _aggregate_robustness(run_payloads: list[dict[str, Any]]) -> dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    provider = KimiProvider()
+    provider = build_llm_provider()
     app.state.store = SupabaseTrialStore()
     from daytona_runner import DaytonaRunner
     app.state.runner = DaytonaRunner()
