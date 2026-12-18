@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 import hmac
 import json
 import logging
+import mimetypes
 import os
 from pathlib import Path
 from typing import Any
@@ -653,6 +654,8 @@ _API_PREFIXES = (
 )
 
 if WEB_DIST_DIR.is_dir():
+    # Windows Python maps .mjs to text/plain, which breaks pdf.js ES module workers.
+    mimetypes.add_type("text/javascript", ".mjs")
     assets_dir = WEB_DIST_DIR / "assets"
     if assets_dir.is_dir():
         app.mount("/assets", StaticFiles(directory=assets_dir), name="web-assets")
