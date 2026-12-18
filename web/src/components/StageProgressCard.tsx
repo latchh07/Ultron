@@ -157,7 +157,11 @@ export function StageProgressCard({
               </span>
               <div className="stage-body">
                 <div className="stage-title-row">
-                  <strong>{formatStageLabel(stage)}</strong>
+                  <strong>
+                    {stage === "sandbox_starting" && !state.agentId && !state.sandboxId
+                      ? "Execution environment (host agent)"
+                      : formatStageLabel(stage)}
+                  </strong>
                   {stageEvent && (
                     <time className="mono-text stage-time" dateTime={stageEvent.timestamp}>
                       {new Date(stageEvent.timestamp).toLocaleTimeString()}
