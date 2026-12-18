@@ -367,6 +367,7 @@ h3 {
   font-weight: 650;
   border: 1px solid transparent;
   line-height: 1.25;
+  white-space: nowrap;
 }
 
 .chip svg {

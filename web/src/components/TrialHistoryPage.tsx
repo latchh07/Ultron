@@ -166,6 +166,11 @@ export function TrialHistoryPage({ onNavigate, highlightTrialId }: TrialHistoryP
                               {truncateId(trial.id, 10)}
                             </a>
                             {isNew && <span className="chip chip-info">just now</span>}
+                            {(trial.status === "running" || trial.status === "pending") && (
+                              <span className="chip chip-minor">
+                                {trial.status === "running" ? "Running" : "Pending"}
+                              </span>
+                            )}
                             {isFailed && (
                               <span className="chip chip-failed">
                                 {trial.status === "cancelled" ? "Cancelled" : "Failed"}
