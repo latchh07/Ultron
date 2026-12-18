@@ -1,0 +1,71 @@
+:root {
+  color-scheme: light;
+
+  /* Core palette */
+  --bg: #fbf8f6;
+  --surface: rgba(255, 255, 255, 0.94);
+  --surface-solid: #ffffff;
+  --surface-nav: rgba(255, 255, 255, 0.92);
+  --surface-subtle: #f6f3fb;
+  --ink: #0b0b12;
+  --navy: #1f2a5c;
+  --navy-hover: #172047;
+  --muted: #555568;
+  --purple: #6b38bd;
+  --magenta: #b3389b;
+  --lavender: #f6f3fb;
+  --lavender-pill: #eee6fa;
+  --border: #e2ddeb;
+  --border-strong: #cbc2dc;
+  --shadow: 0 14px 40px rgba(45, 30, 80, 0.07);
+  --shadow-hover: 0 18px 46px rgba(45, 30, 80, 0.12);
+
+  /* Background gradient blobs */
+  --blob-purple: #b64dff;
+  --blob-cyan: #a8eaff;
+  --blob-yellow: #ffe45c;
+  --blob-pink: #f4b6e8;
+  --blob-lavender: #e6d5f5;
+
+  /* Accent gradients */
+  --grad-heading: linear-gradient(105deg, #7945d2, #c446ae);
+  --grad-progress: linear-gradient(90deg, #b64dff, #55b9e4);
+
+  /* Status chips (AA contrast) */
+  --chip-clean-bg: #e3f7ed;
+  --chip-clean-fg: #115e3b;
+  --chip-clean-border: #b5e4cc;
+
+  --chip-injected-bg: #fce6f3;
+  --chip-injected-fg: #8e1656;
+  --chip-injected-border: #f4b6da;
+
+  --chip-minor-bg: #fff3cc;
+  --chip-minor-fg: #6e4b00;
+  --chip-minor-border: #f3d474;
+
+  --chip-failed-bg: #efeff3;
+  --chip-failed-fg: #444455;
+  --chip-failed-border: #d5d5df;
+
+  --chip-info-bg: #dff4fb;
+  --chip-info-fg: #1b5475;
+  --chip-info-border: #b3e1f2;
+
+  /* Injected callout */
+  --callout-bg: #fdf1f8;
+  --callout-accent: #c93787;
+  --callout-border: #f2c3de;
+  --callout-fg: #591138;
+
+  /* Typography */
+  --heading: "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif;
+  --body: Inter, "Segoe UI", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* Radii & Motion */
+  --radius-card: 26px;
+  --radius-inner: 18px;
+  --radius-pill: 999px;
+  --transition-stage: 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}

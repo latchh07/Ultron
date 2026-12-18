@@ -1,15 +1,28 @@
-# Ultron visual frontend
+# Ultron Web Frontend
 
-This standalone Vite app provides the visual workspace and navigation. It has no live trial execution or backend connection. The existing application in `../frontend` remains separate.
+Vite + React + TypeScript frontend for Ultron, wired to the real `content_integrity_engine` FastAPI backend (and bridged `web_manipulation_engine` routes).
 
-## Run locally
+## Commands
 
-From this directory, run `npm install` and `npm run dev`. Open the URL printed by Vite.
+```bash
+npm install      # install dependencies
+npm run dev      # dev server on http://localhost:5173 (proxies API to :8000)
+npm run lint     # ESLint checks
+npm test         # Vitest unit tests (state machine + API client)
+npm run build    # type-check and build static bundle into dist/
+```
 
-## Production build
+## Environment
 
-Run `npm run build` to type-check and generate the static site in `dist`. Run `npm run preview` to preview that build locally.
+Optional `.env` override:
 
-## Design
+- `VITE_API_BASE_URL` — Leave empty to use the Vite dev proxy or FastAPI static mount on the same origin.
+- `VITE_DEV_PROXY_TARGET` — Override dev proxy backend target (defaults to `http://127.0.0.1:8000`).
 
-Colors, typography, spacing, and responsive styles live in `src/styles.css`. The homepage orb uses a canvas animation with reduced-motion and off-screen support. Engine pages currently show visual workspace panels.
+## Routes
+
+- `/` — Overview homepage with animated orb and engine links
+- `/content-integrity` — Content Integrity workflow (`idle → running → result → summary`, supports `?trial=<id>` refresh resume)
+- `/content-integrity/history` — Paginated trial history from Supabase
+- `/content-integrity/trials/:id` — Deep-linked trial detail view
+- `/web-manipulation` — Web Manipulation Engine evaluation UI (wired to `/api/*`)
