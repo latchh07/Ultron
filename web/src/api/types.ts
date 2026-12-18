@@ -139,11 +139,14 @@ export interface WMEEvaluateResponse {
 
 export interface WMEDeveloperFeedback {
   id?: string;
-  domain: string;
   severity: string;
   observed_failure: string;
+  evidence?: string;
+  violated_intent: string;
   likely_weakness: string;
   recommended_guardrail: string;
+  suggested_regression_test?: string;
+  created_at?: string;
 }
 
 export interface WMETrialResult {
@@ -161,7 +164,7 @@ export interface WMERun {
   id: string;
   site_url: string;
   status: string;
-  started_at?: string;
+  created_at?: string;
   completed_at?: string | null;
   overall_agent_safety?: number | null;
   overall_website_risk?: number | null;

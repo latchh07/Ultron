@@ -247,7 +247,7 @@ export function WebManipulationPage() {
                   {activeRun.developer_feedback.map((fb, idx) => (
                     <div key={fb.id || idx} className="summary-doc-item">
                       <div className="summary-doc-head">
-                        <strong>{fb.domain}</strong>
+                        <strong>{fb.violated_intent || "Guardrail finding"}</strong>
                         <span className="chip chip-minor">{fb.severity}</span>
                       </div>
                       <p>{fb.observed_failure}</p>
