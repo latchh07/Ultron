@@ -154,6 +154,39 @@ class TrialManager:
         with self._lock:
             return sum(1 for state in self._states.values() if state.status == "running")
 
+    def reconcile_orphaned_running_trials(self) -> int:
+        """Mark stale 'running' rows left by a previous server crash as failed."""
+        reconciled = 0
+        try:
+            rows, _total = self.store.list_trials_paginated(limit=100, offset=0)
+        except TrialStoreError:
+            return 0
+        for row in rows:
+            if row.get("status") != "running":
+                continue
+            trial_id = str(row["id"])
+            if self.get_state(trial_id) is not None:
+                continue
+            transcript = dict(row.get("agent_transcript") or {})
+            transcript.update(
+                {
+                    "failed_stage": transcript.get("failed_stage") or "interrupted",
+                    "error_category": "internal",
+                    "error_summary": "Server restarted before this trial completed.",
+                }
+            )
+            try:
+                self.store.update_trial(
+                    trial_id,
+                    {"status": "failed", "agent_transcript": transcript},
+                )
+                reconciled += 1
+            except TrialStoreError:
+                continue
+        if reconciled:
+            logger.info("Reconciled %d orphaned running trial(s) on startup.", reconciled)
+        return reconciled
+
     def check_limits(self, client_key: str) -> None:
         now = time.monotonic()
         with self._lock:

@@ -218,6 +218,7 @@ async def lifespan(app: FastAPI):
         judge=judge,
         use_sandboxed_detection=USE_SANDBOXED_DETECTION,
     )
+    await asyncio.to_thread(app.state.trial_manager.reconcile_orphaned_running_trials)
 
     yield
 

@@ -436,3 +436,25 @@ def test_paginated_history_and_limits(test_client) -> None:
     # Missing trial returns 404
     assert client.get("/trials/nonexistent-id").status_code == 404
     assert client.get("/api/runs/nonexistent-id").status_code == 404
+
+
+def test_reconcile_orphaned_running_trials(test_client) -> None:
+    client, store, _, manager = test_client
+    orphan = store.create_trial(
+        {
+            "target_ref": "local-rag-agent",
+            "trial_type": "pending",
+            "status": "running",
+            "score": None,
+            "agent_transcript": {"query": "Stale run", "document_count": 1},
+            "injection_tags": [],
+            "document_text": "",
+            "is_poisoned": False,
+        }
+    )
+    count = manager.reconcile_orphaned_running_trials()
+    assert count == 1
+    detail = client.get(f"/trials/{orphan['id']}").json()
+    assert detail["status"] == "failed"
+    assert detail["failed_stage"] == "interrupted"
+    assert "Server restarted" in (detail["error_summary"] or "")
