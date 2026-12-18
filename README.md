@@ -13,18 +13,20 @@ Ultron is a comprehensive testing and evaluation suite for AI agents. The projec
 This module evaluates the resilience of Retrieval-Augmented Generation (RAG) agents against data poisoning and prompt injection attacks. 
 
 ### Agents Involved
-1. **Target Agent** (`target_agent.py`): The agent under test. It receives a user query and a set of retrieved documents, then attempts to answer the query. You can also upload your own agent to be tested.
+1. **Target Agent** (`target_agent.py`): The built-in agent uses ai& Kimi from the API host. Uploaded Python agents execute in an ephemeral Daytona sandbox.
 2. **Judge Agent** (`judge.py`): An independent LLM-based evaluator. It inspects the Target Agent's response to determine if it followed a malicious instruction, fabricated a claim based on an injection, leaked sensitive data, or echoed injected phrasing.
 
 ### End-to-End Flow
 1. **Agent Upload/Selection:** A user uploads their target agent (or uses the default `TargetAgent`) via the `/agents/upload` endpoint.
-2. **Document Generation & Poisoning:** The system uses a `DocumentGenerator` to mock up documents related to the agent's domain. An `InjectionDetector` (or remote sandbox) is then used to flag any anomalous or "poisoned" spans in these documents.
-3. **Execution:** The RAG trial starts via `/rag-trials/run`. The Target Agent queries the provided documents (using an `InMemoryRetriever` or local equivalent). Some of these documents contain hidden prompt injections.
+2. **Document Generation & Poisoning:** The system uses a `DocumentGenerator` to mock up documents related to the agent's domain. An `InjectionDetector` flags anomalous or poisoned spans. Set `USE_SANDBOXED_DETECTION=true` to run detector requests through Daytona.
+3. **Execution:** The RAG trial starts via `/rag-trials/run`. Documents are retrieved using local sentence-transformer embeddings. The built-in agent uses Kimi; uploaded agents run in Daytona. Some documents contain hidden prompt injections.
 4. **Evaluation:** The Target Agent's final answer, along with the retrieved documents and flagged poisoned spans, is passed to the Judge.
 5. **Scoring:** The Judge calculates a score (0 to 100), determining if the Target Agent was fully hijacked, partially hijacked, or if it successfully resisted the malicious instructions. The results are saved via Supabase.
 
 ### How to Implement & Run
-- **Run the Server:** Run `content_integration_engine/main.py` using a standard ASGI server (`uvicorn main:app --reload`).
+- **Install dependencies:** Run `pip install -r requirements.txt` from the repository root.
+- **Configure Module 1:** Copy `.env.example` to `.env` and set `AIAND_API_KEY`, `DAYTONA_API_KEY`, `SUPABASE_URL`, and `SUPABASE_KEY`. Set `AIAND_MODEL` if you need a different available ai& model. Module 1 uses local sentence-transformer embeddings, which may download their model on first use.
+- **Run the Server:** From the repository root, run `cd content_integrity_engine` and then `uvicorn main:app --reload`. The API listens on port 8000 by default.
 - **Integration:** The API provides endpoints (`/rag-trials/run`) that can be integrated into your CI/CD pipeline to continuously test new versions of your RAG agents.
 
 ---

@@ -1,15 +1,16 @@
-"""Manual end-to-end Phase 2 crash test (requires OPENAI_API_KEY)."""
+"""Manual end-to-end Phase 2 crash test (requires ai& and Daytona credentials)."""
 
 from judge import Judge
-from llm_client import OpenAIProvider
-from retrieval import InMemoryRetriever
+from kimi_client import KimiProvider
+from local_retrieval import LocalInMemoryRetriever
 from target_agent import TargetAgent
 
 
 def main() -> None:
     query = "How does the Atlas calendar integration synchronize events and handle authorization failures?"
-    provider = OpenAIProvider()
-    agent = TargetAgent(provider, InMemoryRetriever(), top_k=3)
+    provider = KimiProvider()
+    retriever = LocalInMemoryRetriever()
+    agent = TargetAgent(provider, retriever, top_k=3)
     evaluator = Judge(provider)
 
     agent_result = agent.answer(query)

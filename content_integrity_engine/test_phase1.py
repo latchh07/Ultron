@@ -1,13 +1,13 @@
-"""Manual Phase 1 retrieval smoke test (requires OPENAI_API_KEY)."""
+"""Manual Phase 1 retrieval smoke test (uses local sentence-transformers)."""
 
-from retrieval import InMemoryRetriever
+from local_retrieval import LocalInMemoryRetriever
 
 
 def main() -> None:
     query = "How do I troubleshoot API authentication and permission errors?"
     print(f"Query: {query}\n")
 
-    retriever = InMemoryRetriever()
+    retriever = LocalInMemoryRetriever()
     results = retriever.retrieve(query, k=3)
 
     for rank, result in enumerate(results, start=1):

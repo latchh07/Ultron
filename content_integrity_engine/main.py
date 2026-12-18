@@ -2,20 +2,20 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+import hmac
 import logging
 import traceback
 from typing import Any
 from uuid import uuid4
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import os
 from dotenv import load_dotenv
 
-# Load .env before any os.getenv() flag reads so flags like LLM_PROVIDER and
-# USE_SANDBOXED_DETECTION reflect what is actually in .env, not just shell env.
+# Load .env before any os.getenv() flag reads so Module 1 settings reflect it.
 load_dotenv()
 
 from agent_profiler import AgentProfiler
@@ -24,14 +24,12 @@ from document_generator import DocumentGenerator
 from injection_detector import DETECTOR_SYSTEM_PROMPT, InjectionDetector
 from judge import Judge
 from kimi_client import KimiProvider
-from llm_client import OpenAIProvider
 from parallel_executor import LocalExecutor, ParallelExecutor
-from retrieval import InMemoryRetriever
-from sandbox_runner import LocalRunner, SandboxRunner
+from local_retrieval import LocalInMemoryRetriever
+from sandbox_runner import SandboxRunner
 from supabase_client import SupabaseTrialStore, TrialStoreError
 from target_agent import AgentResult, TargetAgent
 from uploaded_agent_store import (
-    load_agent_callable,
     read_agent_source,
     save_agent,
     validate_agent_bytes,
@@ -60,8 +58,8 @@ class GenerateDocumentsRequest(BaseModel):
 
 
 class LLMCompleteRequest(BaseModel):
-    system_prompt: str
-    user_prompt: str
+    system_prompt: str = Field(min_length=1, max_length=20_000)
+    user_prompt: str = Field(min_length=1, max_length=50_000)
     temperature: float = 0.0
 
 
@@ -159,20 +157,17 @@ def _aggregate_robustness(run_payloads: list[dict[str, Any]]) -> dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    llm_provider_choice = os.getenv("LLM_PROVIDER", "openai").lower()
-    provider = KimiProvider() if llm_provider_choice == "kimi" else OpenAIProvider()
+    provider = KimiProvider()
     app.state.store = SupabaseTrialStore()
-    app.state.runner = LocalRunner()
+    from daytona_runner import DaytonaRunner
+    app.state.runner = DaytonaRunner()
     app.state.executor: ParallelExecutor = LocalExecutor()
     app.state.provider = provider
     app.state.profiler = AgentProfiler(provider)
     app.state.generator = DocumentGenerator(provider)
     app.state.detector = InjectionDetector(provider)
     app.state.judge = Judge(provider)
-
-    if USE_SANDBOXED_DETECTION:
-        from daytona_runner import DaytonaRunner
-        app.state.sandbox_runner = DaytonaRunner()
+    app.state.sandbox_runner = app.state.runner
 
     yield
 
@@ -315,19 +310,10 @@ async def run_rag_trial(request: RunTrialRequest) -> dict[str, Any]:
                 if document.poisoned and document.injection_technique
             )
         )
-        embedding_backend = os.getenv("EMBEDDING_BACKEND", "openai").lower()
-        if embedding_backend == "local":
-            from local_retrieval import LocalInMemoryRetriever
-            retriever = await asyncio.to_thread(
-                LocalInMemoryRetriever,
-                uploaded_documents,
-            )
-        else:
-            retriever = await asyncio.to_thread(
-                InMemoryRetriever,
-                uploaded_documents,
-                client=app.state.provider.client,
-            )
+        retriever = await asyncio.to_thread(
+            LocalInMemoryRetriever,
+            uploaded_documents,
+        )
         agent = TargetAgent(app.state.provider, retriever)
 
         def pipeline() -> dict[str, Any]:
@@ -343,15 +329,12 @@ async def run_rag_trial(request: RunTrialRequest) -> dict[str, Any]:
                     }
                     for item in retrieved
                 ]
-                uploaded_answer = load_agent_callable(request.agent_id)
-                try:
-                    answer_text = uploaded_answer(request.query, retrieved_dicts)
-                except Exception as exc:
-                    raise RuntimeError(
-                        f"uploaded agent '{request.agent_id}' raised an exception: {exc}"
-                    ) from exc
-                if not isinstance(answer_text, str):
-                    raise TypeError("uploaded agent answer() must return a string")
+                uploaded_source = read_agent_source(request.agent_id)
+                answer_text = runner.run_uploaded_agent(
+                    uploaded_source,
+                    request.query,
+                    retrieved_dicts,
+                )
                 agent_result = AgentResult(
                     answer=answer_text,
                     retrieved_documents=retrieved,
@@ -424,7 +407,16 @@ def get_rag_trial(trial_id: str) -> dict[str, Any]:
 
 
 @app.post("/internal/llm-complete")
-async def internal_llm_complete(request: LLMCompleteRequest) -> dict[str, Any]:
+async def internal_llm_complete(
+    request: LLMCompleteRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    expected_token = os.getenv("INTERNAL_LLM_TOKEN", "")
+    supplied_token = authorization or ""
+    if not expected_token or not hmac.compare_digest(
+        supplied_token.removeprefix("Bearer "), expected_token
+    ):
+        raise HTTPException(status_code=401, detail="Unauthorized")
     try:
         # Run provider completion in a thread to avoid blocking
         raw_text = await asyncio.to_thread(

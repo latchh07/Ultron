@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from openai import OpenAI, APIError, APITimeoutError, APIConnectionError
 from llm_client import LLMProvider
 
-_DEFAULT_MODEL = "moonshotai/kimi-k2.7-code"
+_DEFAULT_MODEL = "moonshotai/kimi-k3"
 _TIMEOUT_SECONDS = 120  # ai& models can be slow; give them 2 minutes before giving up
 
 
@@ -16,7 +16,7 @@ class KimiProvider(LLMProvider):
     The model is resolved in priority order:
       1. The ``model`` argument passed to ``__init__``
       2. The ``AIAND_MODEL`` environment variable
-      3. The hard-coded default (``moonshotai/kimi-k2.7-code``)
+      3. The hard-coded default (``moonshotai/kimi-k3``)
 
     To switch to the GPT-OSS model set ``AIAND_MODEL=openai/gpt-oss-120b`` in ``.env``.
     """
@@ -29,10 +29,15 @@ class KimiProvider(LLMProvider):
         base_url: str | None = None,
     ) -> None:
         load_dotenv()
+        api_key = os.getenv("AIAND_API_KEY")
+        if client is None and not api_key:
+            raise RuntimeError(
+                "AIAND_API_KEY is required for Module 1. Configure an ai& API key."
+            )
         resolved_base_url = base_url or os.getenv("AIAND_BASE_URL", "https://api.aiand.com/v1")
         self.client = client or OpenAI(
             base_url=resolved_base_url,
-            api_key=os.getenv("AIAND_API_KEY"),
+            api_key=api_key,
             timeout=_TIMEOUT_SECONDS,
         )
         # Prefer explicit arg → env var → hard-coded default
@@ -72,14 +77,12 @@ class KimiProvider(LLMProvider):
                 # Collect actual content
                 if delta.content:
                     content_chunks.append(delta.content)
-                    print(f"[KimiProvider] content chunk: {delta.content!r}", file=sys.stderr)
 
                 # Reasoning-capable models (e.g. gpt-oss-120b) stream reasoning into a
                 # separate field that does not exist on vanilla delta objects.
                 reasoning = getattr(delta, "reasoning_content", None)
                 if reasoning:
                     reasoning_chunks.append(reasoning)
-                    print(f"[KimiProvider] reasoning_content chunk: {reasoning!r}", file=sys.stderr)
 
             content = "".join(content_chunks)
             print(
