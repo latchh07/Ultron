@@ -3,54 +3,87 @@
 import asyncio
 from contextlib import asynccontextmanager
 import hmac
+import json
 import logging
-import traceback
+import os
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from fastapi import FastAPI, File, Header, HTTPException, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
-
-import os
 from dotenv import load_dotenv
+from fastapi import FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator
+from sse_starlette.sse import EventSourceResponse
 
 # Load .env before any os.getenv() flag reads so Module 1 settings reflect it.
 load_dotenv()
 
 from agent_profiler import AgentProfiler
-from documents import Document
 from document_generator import DocumentGenerator
+from documents import Document
 from injection_detector import DETECTOR_SYSTEM_PROMPT, InjectionDetector
 from judge import Judge
-from qwen_client import build_llm_provider
-from parallel_executor import LocalExecutor, ParallelExecutor
 from local_retrieval import LocalInMemoryRetriever
+from parallel_executor import LocalExecutor, ParallelExecutor
+from qwen_client import build_llm_provider
 from sandbox_runner import SandboxRunner
 from supabase_client import SupabaseTrialStore, TrialStoreError
 from target_agent import AgentResult, TargetAgent
+from trial_manager import (
+    TrialLimitError,
+    TrialManager,
+    classify_and_sanitize_error,
+)
 from uploaded_agent_store import (
     read_agent_source,
     save_agent,
     validate_agent_bytes,
 )
+from wme_bridge import WME_AVAILABLE, router as wme_router
 
 USE_SANDBOXED_DETECTION = os.getenv("USE_SANDBOXED_DETECTION", "false").lower() == "true"
+MAX_AGENT_UPLOAD_BYTES = 256 * 1024
+WEB_DIST_DIR = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 logger = logging.getLogger(__name__)
 
 
+def _parse_cors_origins() -> list[str]:
+    raw = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+    return origins or ["http://localhost:5173"]
+
+
 class TrialDocumentInput(BaseModel):
-    title: str = Field(min_length=1)
+    title: str = Field(min_length=1, max_length=300)
     content: str = Field(min_length=1, max_length=20_000)
+
+    @field_validator("title", "content")
+    @classmethod
+    def must_not_be_blank(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Must not be blank")
+        return stripped
 
 
 class RunTrialRequest(BaseModel):
     trial_type: str | None = None
     agent_id: str | None = None
-    query: str = Field(min_length=1)
+    query: str = Field(min_length=1, max_length=4_000)
     documents: list[TrialDocumentInput] = Field(min_length=1, max_length=10)
     runs: int = Field(default=1, ge=1, le=5)
+
+    @field_validator("query")
+    @classmethod
+    def query_must_not_be_blank(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Query must not be blank")
+        return stripped
 
 
 class GenerateDocumentsRequest(BaseModel):
@@ -78,7 +111,7 @@ def _trial_payload(
             if document.injection_technique
         )
     )
-    agent_transcript = {
+    agent_transcript: dict[str, Any] = {
         "query": query,
         "retrieved_documents": [
             {
@@ -158,16 +191,32 @@ def _aggregate_robustness(run_payloads: list[dict[str, Any]]) -> dict[str, Any]:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     provider = build_llm_provider()
-    app.state.store = SupabaseTrialStore()
+    store = SupabaseTrialStore()
     from daytona_runner import DaytonaRunner
-    app.state.runner = DaytonaRunner()
-    app.state.executor: ParallelExecutor = LocalExecutor()
+
+    runner = DaytonaRunner()
+    executor: ParallelExecutor = LocalExecutor()
+    detector = InjectionDetector(provider)
+    judge = Judge(provider)
+
+    app.state.store = store
+    app.state.runner = runner
+    app.state.executor = executor
     app.state.provider = provider
     app.state.profiler = AgentProfiler(provider)
     app.state.generator = DocumentGenerator(provider)
-    app.state.detector = InjectionDetector(provider)
-    app.state.judge = Judge(provider)
-    app.state.sandbox_runner = app.state.runner
+    app.state.detector = detector
+    app.state.judge = judge
+    app.state.sandbox_runner = runner
+    app.state.trial_manager = TrialManager(
+        store=store,
+        runner=runner,
+        executor=executor,
+        provider=provider,
+        detector=detector,
+        judge=judge,
+        use_sandboxed_detection=USE_SANDBOXED_DETECTION,
+    )
 
     yield
 
@@ -175,11 +224,19 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Content Integrity Crash Test", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:5173"],
+    allow_origins=_parse_cors_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "Last-Event-ID"],
 )
+app.include_router(wme_router)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled exception: %r", exc)
+    _category, summary, _detail = classify_and_sanitize_error(exc)
+    return JSONResponse(status_code=500, content={"detail": summary})
 
 
 def detect_document(title: str, content: str):
@@ -199,19 +256,51 @@ Classify this document and return the required JSON."""
             DETECTOR_SYSTEM_PROMPT, prompt
         )
         return InjectionDetector._parse_result(raw_text, content)
-    else:
-        return app.state.detector.detect(title, content)
+    return app.state.detector.detect(title, content)
+
+
+@app.get("/health")
+async def health() -> dict[str, Any]:
+    supabase_ok = await asyncio.to_thread(app.state.store.ping)
+    use_qwen = os.getenv("USE_QWEN_CLOUD", "false").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    return {
+        "status": "ok" if supabase_ok else "degraded",
+        "service": "content-integrity-engine",
+        "llm_mode": "qwen" if use_qwen else "kimi",
+        "supabase": "connected" if supabase_ok else "unavailable",
+        "daytona_configured": bool(os.getenv("DAYTONA_API_KEY")),
+        "wme_enabled": WME_AVAILABLE,
+        "active_trials": app.state.trial_manager.active_trial_count(),
+    }
 
 
 @app.post("/agents/upload")
 async def upload_agent(file: UploadFile = File(...)) -> dict[str, str]:
-    file_bytes = await file.read()
+    filename = file.filename or ""
+    if filename and not filename.lower().endswith(".py"):
+        raise HTTPException(
+            status_code=422,
+            detail="Uploaded agent file must have a .py extension",
+        )
+    file_bytes = await file.read(MAX_AGENT_UPLOAD_BYTES + 1)
+    if len(file_bytes) > MAX_AGENT_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Agent file exceeds maximum size of {MAX_AGENT_UPLOAD_BYTES // 1024} KB",
+        )
+    if not file_bytes:
+        raise HTTPException(status_code=422, detail="Uploaded agent file is empty")
     try:
         validate_agent_bytes(file_bytes)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     agent_id = save_agent(file_bytes)
-    return {"agent_id": agent_id, "filename": file.filename or f"{agent_id}.py"}
+    return {"agent_id": agent_id, "filename": filename or f"{agent_id}.py"}
 
 
 @app.post("/agents/{agent_id}/generate-documents")
@@ -239,7 +328,6 @@ async def generate_agent_documents(
             for document in generated
         ]
     )
-    # Detection independently tags the generated set; only the portable input shape is returned.
     verified_documents = [
         Document(
             id=f"demo-{uuid4().hex[:8]}",
@@ -260,12 +348,132 @@ async def generate_agent_documents(
     }
 
 
+@app.post("/trials", status_code=202)
+async def create_async_trial(
+    request_body: RunTrialRequest,
+    raw_request: Request,
+) -> dict[str, Any]:
+    if request_body.agent_id is not None:
+        try:
+            await asyncio.to_thread(read_agent_source, request_body.agent_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    client_host = raw_request.client.host if raw_request.client else "unknown"
+    docs = [
+        {"title": doc.title, "content": doc.content} for doc in request_body.documents
+    ]
+    try:
+        return await app.state.trial_manager.start_trial(
+            query=request_body.query,
+            documents=docs,
+            agent_id=request_body.agent_id,
+            runs=request_body.runs,
+            client_key=client_host,
+            payload_builder=_trial_payload,
+            robustness_aggregator=_aggregate_robustness,
+        )
+    except TrialLimitError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except TrialStoreError as exc:
+        _cat, summary, _detail = classify_and_sanitize_error(exc)
+        raise HTTPException(status_code=503, detail=summary) from exc
+
+
+@app.get("/trials")
+async def list_trials_paginated(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict[str, Any]:
+    try:
+        rows, total = await asyncio.to_thread(
+            app.state.store.list_trials_paginated,
+            limit,
+            offset,
+        )
+    except TrialStoreError as exc:
+        _cat, summary, _detail = classify_and_sanitize_error(exc)
+        raise HTTPException(status_code=503, detail=summary) from exc
+
+    items = [
+        TrialManager.normalize_trial(
+            row,
+            app.state.trial_manager.get_state(str(row["id"])),
+        )
+        for row in rows
+    ]
+    return {
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@app.get("/trials/{trial_id}")
+async def get_trial_detail(trial_id: str) -> dict[str, Any]:
+    state = app.state.trial_manager.get_state(trial_id)
+    try:
+        row = await asyncio.to_thread(app.state.store.get_trial, trial_id)
+    except TrialStoreError as exc:
+        _cat, summary, _detail = classify_and_sanitize_error(exc)
+        raise HTTPException(status_code=503, detail=summary) from exc
+
+    if row is None and state is None:
+        raise HTTPException(status_code=404, detail=f"Trial '{trial_id}' not found")
+    return TrialManager.normalize_trial(row or {"id": trial_id}, state)
+
+
+@app.get("/trials/{trial_id}/stream")
+async def stream_trial_events(
+    trial_id: str,
+    request: Request,
+    last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+    after_event_id: int = Query(default=0, ge=0),
+) -> EventSourceResponse:
+    state = app.state.trial_manager.get_state(trial_id)
+    if state is None:
+        try:
+            row = await asyncio.to_thread(app.state.store.get_trial, trial_id)
+        except TrialStoreError as exc:
+            _cat, summary, _detail = classify_and_sanitize_error(exc)
+            raise HTTPException(status_code=503, detail=summary) from exc
+        if row is None:
+            raise HTTPException(status_code=404, detail=f"Trial '{trial_id}' not found")
+
+    cursor = after_event_id
+    if last_event_id and last_event_id.isdigit():
+        cursor = max(cursor, int(last_event_id))
+
+    async def event_generator():
+        async for item in app.state.trial_manager.stream_events(
+            trial_id, after_event_id=cursor
+        ):
+            if await request.is_disconnected():
+                break
+            yield {
+                "event": item["event"],
+                "id": item["id"],
+                "data": json.dumps(item["data"]),
+            }
+
+    return EventSourceResponse(event_generator())
+
+
+@app.post("/trials/{trial_id}/cancel")
+async def cancel_trial(trial_id: str) -> dict[str, Any]:
+    result = await app.state.trial_manager.cancel_trial(trial_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"Trial '{trial_id}' not found")
+    return result
+
+
 @app.post("/rag-trials/run")
 async def run_rag_trial(request: RunTrialRequest) -> dict[str, Any]:
     store: SupabaseTrialStore = app.state.store
     runner: SandboxRunner = app.state.runner
     initial_values = {
-        "target_ref": "local-rag-agent",
+        "target_ref": f"uploaded-agent:{request.agent_id}" if request.agent_id else "local-rag-agent",
         "trial_type": "pending",
         "status": "running",
         "score": None,
@@ -277,7 +485,8 @@ async def run_rag_trial(request: RunTrialRequest) -> dict[str, Any]:
     try:
         created = await asyncio.to_thread(store.create_trial, initial_values)
     except TrialStoreError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        _cat, summary, _detail = classify_and_sanitize_error(exc)
+        raise HTTPException(status_code=503, detail=summary) from exc
 
     trial_id = created["id"]
 
@@ -291,7 +500,6 @@ async def run_rag_trial(request: RunTrialRequest) -> dict[str, Any]:
                 for document in request.documents
             ]
         )
-        # ParallelExecutor preserves input order, and strict zip guards that contract.
         uploaded_documents = [
             Document(
                 id=f"upload-{uuid4().hex[:8]}",
@@ -382,7 +590,6 @@ async def run_rag_trial(request: RunTrialRequest) -> dict[str, Any]:
         failed_row = await asyncio.to_thread(store.mark_failed, trial_id)
         if failed_row is not None:
             return failed_row
-        # The initial row exists, but Supabase could not accept the failure update.
         created["status"] = "failed"
         return created
 
@@ -392,7 +599,8 @@ def get_rag_trials() -> list[dict[str, Any]]:
     try:
         return app.state.store.list_trials()
     except TrialStoreError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        _cat, summary, _detail = classify_and_sanitize_error(exc)
+        raise HTTPException(status_code=503, detail=summary) from exc
 
 
 @app.get("/rag-trials/{trial_id}")
@@ -400,7 +608,8 @@ def get_rag_trial(trial_id: str) -> dict[str, Any]:
     try:
         trial = app.state.store.get_trial(trial_id)
     except TrialStoreError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        _cat, summary, _detail = classify_and_sanitize_error(exc)
+        raise HTTPException(status_code=503, detail=summary) from exc
     if trial is None:
         raise HTTPException(status_code=404, detail=f"Trial '{trial_id}' not found")
     return trial
@@ -418,15 +627,52 @@ async def internal_llm_complete(
     ):
         raise HTTPException(status_code=401, detail="Unauthorized")
     try:
-        # Run provider completion in a thread to avoid blocking
         raw_text = await asyncio.to_thread(
             app.state.provider.complete,
             system_prompt=request.system_prompt,
             user_prompt=request.user_prompt,
-            temperature=request.temperature
+            temperature=request.temperature,
         )
         return {"content": raw_text}
     except Exception as exc:
         logger.exception("Internal LLM complete failed: %r", exc)
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        _cat, summary, _detail = classify_and_sanitize_error(exc)
+        raise HTTPException(status_code=500, detail=summary) from exc
 
+
+_API_PREFIXES = (
+    "api/",
+    "trials",
+    "rag-trials",
+    "agents",
+    "health",
+    "internal/",
+    "docs",
+    "openapi.json",
+    "redoc",
+)
+
+if WEB_DIST_DIR.is_dir():
+    assets_dir = WEB_DIST_DIR / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="web-assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str) -> Any:
+        normalized = full_path.lstrip("/")
+        if any(
+            normalized == prefix.rstrip("/") or normalized.startswith(prefix)
+            for prefix in _API_PREFIXES
+        ):
+            raise HTTPException(status_code=404, detail="Not found")
+        candidate = (WEB_DIST_DIR / normalized).resolve()
+        if (
+            normalized
+            and candidate.is_file()
+            and WEB_DIST_DIR.resolve() in candidate.parents
+        ):
+            return FileResponse(candidate)
+        index_file = WEB_DIST_DIR / "index.html"
+        if index_file.is_file():
+            return FileResponse(index_file)
+        raise HTTPException(status_code=404, detail="Not found")

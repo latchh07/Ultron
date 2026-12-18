@@ -94,3 +94,30 @@ class SupabaseTrialStore:
             return response.data[0]
         except Exception as exc:
             raise TrialStoreError(f"Could not read trial {trial_id}") from exc
+
+    def list_trials_paginated(
+        self,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        try:
+            end = max(offset, offset + limit - 1)
+            response = (
+                self.client.table("rag_trials")
+                .select("*", count="exact")
+                .order("created_at", desc=True)
+                .range(offset, end)
+                .execute()
+            )
+            items = list(response.data or [])
+            total = response.count if response.count is not None else len(items)
+            return items, int(total)
+        except Exception as exc:
+            raise TrialStoreError("Could not read paginated trials from Supabase") from exc
+
+    def ping(self) -> bool:
+        try:
+            self.client.table("rag_trials").select("id").limit(1).execute()
+            return True
+        except Exception:
+            return False
