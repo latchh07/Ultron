@@ -110,3 +110,24 @@ export function truncateSnippet(value: string, maxLen = 160): string {
   if (normalized.length <= maxLen) return normalized;
   return `${normalized.slice(0, maxLen - 1)}…`;
 }
+
+export function formatModelBadge(
+  provider?: string | null,
+  fallbackUsed?: boolean,
+): { label: string; className: string } | null {
+  if (fallbackUsed) {
+    return {
+      label: "Qwen unavailable, used Kimi",
+      className: "chip chip-minor",
+    };
+  }
+  if (!provider) return null;
+  const lower = provider.toLowerCase();
+  if (lower.includes("kimi")) {
+    return { label: "Model: Kimi (ai&)", className: "chip chip-info" };
+  }
+  if (lower.includes("qwen")) {
+    return { label: "Model: Qwen Cloud", className: "chip chip-info" };
+  }
+  return { label: `Model: ${provider}`, className: "chip chip-info" };
+}

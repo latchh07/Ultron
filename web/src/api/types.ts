@@ -18,6 +18,11 @@ export interface HealthResponse {
   status: "ok" | "degraded";
   service: string;
   llm_mode: "kimi" | "qwen" | string;
+  llm_provider?: "kimi" | "qwen" | string;
+  llm_model?: string | null;
+  llm_fallback_available?: boolean;
+  qwen_configured?: boolean;
+  llm_fallback_used?: boolean;
   supabase: "connected" | "unavailable" | string;
   daytona_configured: boolean;
   wme_enabled: boolean;
@@ -93,6 +98,10 @@ export interface AgentTranscript {
   error_summary?: string | null;
   error_detail?: string | null;
   cancelled?: boolean;
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  llm_fallback_used?: boolean;
+  llm_fallback_reason?: string | null;
   stage_events?: TrialStageEvent[];
 }
 
@@ -116,6 +125,10 @@ export interface TrialDetail {
   document_count: number;
   agent_id: string | null;
   cancelled: boolean;
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  llm_fallback_used?: boolean;
+  llm_fallback_reason?: string | null;
   events: TrialStageEvent[];
 }
 

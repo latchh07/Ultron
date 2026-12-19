@@ -41,7 +41,8 @@ export function Nav({ route, onNavigate, health, healthOffline }: NavProps) {
     healthLabel = "API offline";
     healthClass = "health-pill health-offline";
   } else if (health?.status === "ok") {
-    healthLabel = `API online · ${health.llm_mode.toUpperCase()}`;
+    const activeProvider = (health.llm_provider || health.llm_mode || "kimi").toUpperCase();
+    healthLabel = `API online · ${activeProvider}`;
     healthClass = "health-pill health-ok";
   } else if (health?.status === "degraded") {
     healthLabel = "API degraded";
