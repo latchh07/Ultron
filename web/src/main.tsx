@@ -77,22 +77,6 @@ function Overview({ onNavigate }: { onNavigate: (path: string) => void }) {
           <p>
             Test AI agents in one workspace. Audit RAG pipelines for prompt injection and evaluate web agents against deceptive UI patterns.
           </p>
-          <div className="actions">
-            <a
-              className="button primary"
-              href="#engines"
-              onClick={(event) => {
-                event.preventDefault();
-                document.getElementById("engines")?.scrollIntoView({
-                  behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-                    ? "instant"
-                    : "smooth",
-                });
-              }}
-            >
-              Explore engines <Icon name="arrow" />
-            </a>
-          </div>
         </div>
         <Orb />
       </section>
@@ -225,9 +209,6 @@ function App() {
         {parsedRoute.route === "web-manipulation" && <WebManipulationPage />}
         {parsedRoute.route === "not-found" && <NotFoundPage onNavigate={navigate} />}
       </main>
-      <footer>
-        Ultron <span>·</span> AI safety &amp; integrity workspace
-      </footer>
     </div>
   );
 }
