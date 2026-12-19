@@ -131,3 +131,20 @@ Real end-to-end verification pass performed against the live FastAPI backend, re
 Remaining external-only items before switching to Qwen Cloud for the hackathon demo:
 1. Replace the placeholder `QWEN_API_KEY` in `Ultron/.env` and set `USE_QWEN_CLOUD=true` to test Qwen Cloud live.
 2. Module 2 runtime (`POST /api/evaluate`) remains **NOT RUN (by design)**; set `WME_DAYTONA_KEEP_SANDBOXES=0` in `.env` if you run it so sandboxes auto-delete.
+
+---
+
+## 8. LLM Provider
+
+- **Active / tested live:** **Kimi via ai&** (`LLM_PROVIDER=kimi`, `model="moonshotai/kimi-k3"`).
+  - Live `GET /health` → `200 OK`:
+    ```json
+    {"status": "ok", "service": "content-integrity-engine", "llm_mode": "kimi", "llm_provider": "kimi", "llm_model": "moonshotai/kimi-k3", "llm_fallback_available": false, "qwen_configured": false, "llm_fallback_used": false, "supabase": "connected", "daytona_configured": true, "wme_enabled": true, "active_trials": 0}
+    ```
+  - Live trial `6b250a60-d0a7-49d5-a86a-778e33935cea` → `status="completed"`, `score=95`, `llm_provider="kimi"`, `llm_model="moonshotai/kimi-k3"`, `llm_fallback_used=false`, `llm_fallback_reason=null`.
+- **NOT verified live (mocks only):** **Qwen Cloud (`qwen_client.py`)**. Account sign-in and OTP delivery failed and `home.qwencloud.com/api-keys` shows a `"Security Notice"` requiring identity verification that could not be completed. `test_qwen_provider.py` covers `LLM_PROVIDER=qwen` selection, missing-key fallback, upstream-error fallback with sanitized metadata, and no secret leakage using mocks only.
+- **Checks after provider updates:**
+  - Backend `pytest` (ignoring `web_manipulation_engine/tests/test_sanitizer.py`): **27 passed**
+  - Frontend `npm --prefix web run lint`: **0 errors**
+  - Frontend `npm --prefix web run build`: **passed**
+  - Frontend `npm --prefix web test`: **10 passed**

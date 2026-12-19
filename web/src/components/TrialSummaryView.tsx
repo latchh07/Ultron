@@ -1,7 +1,7 @@
 import React from "react";
 import type { TrialDetail } from "../api/types";
 import type { TrialMachineState } from "../state/trialMachine";
-import { formatDurationMs, getScoreBand, truncateSnippet } from "../utils/format";
+import { formatDurationMs, formatModelBadge, getScoreBand, truncateSnippet } from "../utils/format";
 import { Icon } from "./Icon";
 
 interface TrialSummaryViewProps {
@@ -45,6 +45,10 @@ export function TrialSummaryView({
   const durationDisplay = formatDurationMs(trial.duration_ms);
   const documentCount = trial.document_count || docs.length;
   const sandboxDisplay = trial.sandbox_id ?? "None (built-in host agent)";
+  const modelBadge = formatModelBadge(
+    trial.llm_provider ?? transcript?.llm_provider,
+    trial.llm_fallback_used ?? transcript?.llm_fallback_used,
+  );
 
   return (
     <section className="summary-shell">
@@ -125,6 +129,11 @@ export function TrialSummaryView({
             )}
             {judge?.sensitive_string_leaked && (
               <span className="chip chip-injected">Secret leaked</span>
+            )}
+            {modelBadge && (
+              <span className={modelBadge.className} title={trial.llm_model ?? undefined}>
+                {modelBadge.label}
+              </span>
             )}
           </div>
 

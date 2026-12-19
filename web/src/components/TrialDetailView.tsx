@@ -1,6 +1,6 @@
 import React from "react";
 import type { RetrievedDocument, TrialDetail } from "../api/types";
-import { getScoreBand } from "../utils/format";
+import { formatModelBadge, getScoreBand } from "../utils/format";
 import { Icon } from "./Icon";
 
 interface TrialDetailViewProps {
@@ -49,15 +49,26 @@ export function TrialDetailView({
   const retrievedIds = new Set(retrievedDocs.map((doc) => doc.id));
   const query = transcript?.query ?? "—";
   const finalAnswer = transcript?.final_answer;
+  const modelBadge = formatModelBadge(
+    trial.llm_provider ?? transcript?.llm_provider,
+    trial.llm_fallback_used ?? transcript?.llm_fallback_used,
+  );
 
   return (
     <section className="detail-shell">
       <div className="detail-sticky-header">
         <div>
           <span className="section-label">Trial detail</span>
-          <h2 ref={headingRef} tabIndex={-1} className="stage-heading">
-            Case <span className="mono-text">{trial.id.slice(0, 12)}</span>
-          </h2>
+          <div className="chip-row" style={{ marginTop: 4 }}>
+            <h2 ref={headingRef} tabIndex={-1} className="stage-heading">
+              Case <span className="mono-text">{trial.id.slice(0, 12)}</span>
+            </h2>
+            {modelBadge && (
+              <span className={modelBadge.className} title={trial.llm_model ?? undefined}>
+                {modelBadge.label}
+              </span>
+            )}
+          </div>
         </div>
         <div className="actions">
           {onBackToHistory && (

@@ -229,7 +229,11 @@ def test_health_endpoint(test_client) -> None:
     body = res.json()
     assert body["status"] == "ok"
     assert body["supabase"] == "connected"
-    assert "llm_mode" in body
+    assert "llm_provider" in body
+    assert isinstance(body["llm_fallback_available"], bool)
+    assert isinstance(body["qwen_configured"], bool)
+    assert "AIAND_API_KEY" not in res.text
+    assert "QWEN_API_KEY" not in res.text
 
     store.healthy = False
     degraded = client.get("/health").json()

@@ -21,6 +21,8 @@ class KimiProvider(LLMProvider):
     To switch to the GPT-OSS model set ``AIAND_MODEL=openai/gpt-oss-120b`` in ``.env``.
     """
 
+    provider_name = "kimi"
+
     def __init__(
         self,
         model: str | None = None,

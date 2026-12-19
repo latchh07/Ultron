@@ -21,6 +21,7 @@ from injection_detector import DETECTOR_SYSTEM_PROMPT, DetectionResult, Injectio
 from judge import Judge
 from local_retrieval import LocalInMemoryRetriever
 from parallel_executor import ParallelExecutor
+from qwen_client import FallbackLLMProvider, get_provider_metadata
 from supabase_client import SupabaseTrialStore, TrialStoreError
 from target_agent import AgentResult, TargetAgent
 from uploaded_agent_store import read_agent_source
@@ -92,6 +93,10 @@ class TrialRuntimeState:
     error_summary: str | None = None
     error_detail: str | None = None
     duration_ms: int | None = None
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    llm_fallback_used: bool = False
+    llm_fallback_reason: str | None = None
     started_monotonic: float = field(default_factory=time.monotonic)
     completed_stages: list[str] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
@@ -363,6 +368,8 @@ Classify this document and return the required JSON."""
         current_stage = "validating"
         sandbox: Any = None
         try:
+            if isinstance(self.provider, FallbackLLMProvider):
+                self.provider.reset_call_metadata()
             def check_cancel() -> None:
                 if state.cancel_event.is_set():
                     raise TrialCancelledError("Trial cancelled by user.")
@@ -640,11 +647,21 @@ Classify this document and return the required JSON."""
                 mark_completed="finalizing",
             )
 
+            provider_meta = get_provider_metadata(self.provider)
+            state.llm_provider = provider_meta.get("llm_provider")
+            state.llm_model = provider_meta.get("llm_model")
+            state.llm_fallback_used = bool(provider_meta.get("llm_fallback_used"))
+            state.llm_fallback_reason = provider_meta.get("llm_fallback_reason")
+
             transcript = completed_values["agent_transcript"]
             transcript["agent_id"] = agent_id
             transcript["sandbox_id"] = state.sandbox_id
             transcript["duration_ms"] = state.duration_ms
             transcript["document_count"] = len(documents)
+            transcript["llm_provider"] = state.llm_provider
+            transcript["llm_model"] = state.llm_model
+            transcript["llm_fallback_used"] = state.llm_fallback_used
+            transcript["llm_fallback_reason"] = state.llm_fallback_reason
             transcript["stage_events"] = list(state.events)
 
             updated = await asyncio.to_thread(self.store.update_trial, state.trial_id, completed_values)
@@ -828,6 +845,10 @@ Classify this document and return the required JSON."""
                 transcript.get("submitted_documents") or transcript.get("retrieved_documents") or []
             )
             payload["agent_id"] = state.agent_id if state.agent_id is not None else transcript.get("agent_id")
+            payload["llm_provider"] = state.llm_provider or transcript.get("llm_provider")
+            payload["llm_model"] = state.llm_model or transcript.get("llm_model")
+            payload["llm_fallback_used"] = state.llm_fallback_used or bool(transcript.get("llm_fallback_used"))
+            payload["llm_fallback_reason"] = state.llm_fallback_reason or transcript.get("llm_fallback_reason")
             payload["events"] = list(state.events) if state.events else list(transcript.get("stage_events") or [])
             payload["cancelled"] = state.status == "cancelled" or bool(transcript.get("cancelled"))
         else:
@@ -843,6 +864,10 @@ Classify this document and return the required JSON."""
                 transcript.get("submitted_documents") or transcript.get("retrieved_documents") or []
             )
             payload["agent_id"] = transcript.get("agent_id")
+            payload["llm_provider"] = transcript.get("llm_provider")
+            payload["llm_model"] = transcript.get("llm_model")
+            payload["llm_fallback_used"] = bool(transcript.get("llm_fallback_used"))
+            payload["llm_fallback_reason"] = transcript.get("llm_fallback_reason")
             payload["events"] = list(transcript.get("stage_events") or [])
             payload["cancelled"] = bool(transcript.get("cancelled")) or payload.get("status") == "cancelled"
         return payload
