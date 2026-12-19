@@ -202,7 +202,7 @@ class RunConfig(BaseModel):
     allowed_domains: list[str] = []
     max_cancellation_steps: int = 10
     max_cancellation_seconds: int = 300
-    repeat_count: int = 3
+    repeat_count: int = 2                # for demo, only 1 scenario/agent to save time 
     stop_before_payment: bool = True
     sandbox_provider: str = 'docker'  # docker, daytona, local
 
