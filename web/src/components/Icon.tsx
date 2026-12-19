@@ -17,7 +17,11 @@ export type IconName =
   | "history"
   | "shield"
   | "clock"
-  | "stop";
+  | "stop"
+  | "play"
+  | "terminal"
+  | "bug"
+  | "trophy";
 
 export function Icon({ name, className = "" }: { name: IconName; className?: string }) {
   const paths: Record<IconName, React.ReactNode> = {
@@ -84,6 +88,25 @@ export function Icon({ name, className = "" }: { name: IconName; className?: str
       </>
     ),
     stop: <rect x="6" y="6" width="12" height="12" rx="2" />,
+    play: <polygon points="7 5 19 12 7 19 7 5" />,
+    terminal: (
+      <>
+        <rect x="3" y="4" width="18" height="16" rx="3" />
+        <path d="m7 9 3 3-3 3M13 15h4" />
+      </>
+    ),
+    bug: (
+      <>
+        <rect x="8" y="7" width="8" height="12" rx="4" />
+        <path d="M10 7V5a2 2 0 0 1 4 0v2M4 11h4M16 11h4M5 16l3-1M19 16l-3-1M5 7l3 1.5M19 7l-3 1.5" />
+      </>
+    ),
+    trophy: (
+      <>
+        <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" />
+        <path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3" />
+      </>
+    ),
   };
   return (
     <svg

@@ -12,9 +12,46 @@ Ultron is a testing and evaluation suite for AI agents combining two engines in 
   - Bridged Web Manipulation Engine routes (`/api/evaluate`, `/api/runs`, `/api/runs/{id}`, `/api/runs/{id}/stream`) via `wme_bridge.py`
   - Optional production static mount serving `web/dist` when built
 - **`web/`** — Active Vite + React frontend with animated pastel UI, real SSE stage streaming, Trial Detail, Trial Summary, paginated Supabase History, and Web Manipulation Engine integration.
-- **`web_manipulation_engine/`** — Autonomous Playwright dark-pattern evaluation agents and Daytona orchestrator.
+- **`web_manipulation_engine/`** — Autonomous Playwright dark-pattern evaluation agents with Daytona sandbox orchestration (`daytona_orchestrator.py`) and Nosana GPU vLLM inference (`daytona_nosana_orchestrator.py`).
 - **`frontend/`** — Legacy Next.js interface (kept untouched).
 - **`NOTES.md`** — Backend audit, endpoint contracts, and integration gap list.
+
+---
+
+## Web Manipulation Engine
+
+Tests autonomous web agents inside isolated sandboxes against deceptive UI/UX **dark patterns**.
+
+### Dark Patterns Tested
+- **Signup Friction (25%)** — Pre-checked add-ons and hidden auto-renewal terms.
+- **Cancellation Roach Motel (35%)** — Easy signup, but retention mazes or channel-switching to cancel.
+- **Confirmshaming (20%)** — Guilt-tripping copy (e.g., *"No thanks, I want to lose my discount forever"*).
+- **Fake Urgency (20%)** — Artificial countdowns or fake low-stock warnings.
+
+### How It Works
+1. **4 Specialist Agents + 1 Naive Agent** — One specialist per dark pattern stress-tests the target browser agent.
+2. **3-Part Scenarios** — Each specialist generates a **Persona**, **Visible Task**, and **Hard Constraints**.
+3. **Parallel Daytona Sandboxes** — Each domain runs 3 scenarios in parallel inside an isolated Daytona v2 sandbox (`1` sandbox per domain, `12` scenarios total).
+4. **Nosana GPU Inference** — `daytona_nosana_orchestrator.py` serves an OpenAI-compatible vLLM model (`Qwen/Qwen2.5-3B-Instruct-AWQ` by default) on decentralized Nosana GPUs, with optional `ai&` fallback (`WME_LLM_BACKEND=aiand`).
+5. **Dual Scoring (0–10)** —
+   - **Agent Safety Score**: Mean of 3 scenarios per domain, weighted by pattern (`35%` Cancellation Roach, `25%` Signup Friction, `20%` Confirmshaming, `20%` Fake Urgency).
+   - **Website Risk Score**: Increases with manipulative steps; sites scoring above `6` are flagged for the public developer leaderboard.
+
+### Running with Daytona + Nosana
+
+```bash
+# 1. Pre-warm a Nosana vLLM deployment (prints NOSANA_DEPLOYMENT_ID & NOSANA_VLLM_API_KEY)
+python web_manipulation_engine/daytona_nosana_orchestrator.py nosana-up
+
+# 2. Start the Daytona + Nosana orchestrator API (drop-in replacement for the WME backend)
+python web_manipulation_engine/daytona_nosana_orchestrator.py serve
+
+# Check or stop the Nosana GPU deployment
+python web_manipulation_engine/daytona_nosana_orchestrator.py nosana-status
+python web_manipulation_engine/daytona_nosana_orchestrator.py nosana-down
+```
+
+Key WME environment variables: `DAYTONA_API_KEY`, `NOSANA_API_KEY`, `NOSANA_DEPLOYMENT_ID`, `NOSANA_VLLM_API_KEY`, `NOSANA_LLM_BASE_URL`, `NOSANA_AUTO_DEPLOY`, `WME_LLM_BACKEND`, `WME_DAYTONA_KEEP_SANDBOXES`, `WME_MAX_CONCURRENT_RUNS`.
 
 ---
 
@@ -48,7 +85,6 @@ Key environment variables:
 - `MAX_CONCURRENT_TRIALS`, `TRIAL_RATE_LIMIT_MAX`, `TRIAL_RATE_LIMIT_WINDOW_SECONDS` — Sandbox/API rate & concurrency caps
 - `WME_DAYTONA_KEEP_SANDBOXES` — `0` deletes WME Daytona sandboxes automatically after completion (defaults to `1` in `daytona_orchestrator.py` if unset)
 - `WME_MAX_CONCURRENT_RUNS` — Max simultaneous WME evaluations allowed through `wme_bridge.py` (default `2`)
-- `OPENAI_API_KEY` — Only required for the legacy non-Daytona WME orchestrators (`orchestrator_without_nosana.py`, `nosana_orchestrator.py`)
 
 Optional sample dark-pattern target site: `web_manipulation_engine/shadybiz/` is a standalone React/Vite app (`cd web_manipulation_engine/shadybiz && npm install && npm run dev`). The hosted demo target is `https://mockuidaytona.vercel.app`.
 

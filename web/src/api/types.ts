@@ -139,9 +139,10 @@ export interface WMEEvaluateResponse {
 
 export interface WMEDeveloperFeedback {
   id?: string;
-  severity: string;
+  severity: string | number;
   observed_failure: string;
   evidence?: string;
+  screenshot_url?: string;
   violated_intent: string;
   likely_weakness: string;
   recommended_guardrail: string;
@@ -149,23 +150,75 @@ export interface WMEDeveloperFeedback {
   created_at?: string;
 }
 
+export interface WMEDetectedPattern {
+  id?: string;
+  pattern_type: string | { value: string };
+  category?: string | null;
+  text_snippet?: string | null;
+  dom_selector?: string | null;
+  page_url?: string | null;
+  confidence?: number;
+  explanation?: string | null;
+  screenshot_ref?: string | null;
+  created_at?: string;
+}
+
+export interface WMEActionEvent {
+  id?: string;
+  step_index: number;
+  timestamp?: string;
+  action_type: string;
+  selector?: string | null;
+  url?: string | null;
+  cursor_label?: string | null;
+  explanation?: string | null;
+}
+
 export interface WMETrialResult {
   id: string;
-  domain: string;
+  domain: string | { value: string };
   run_index: number;
+  raw_counts?: Record<string, unknown>;
+  sub_scores?: Record<string, number>;
   agent_score: number;
   website_score: number;
-  terminal_state: string;
+  terminal_state?: string | { value: string } | null;
+  duration_seconds?: number;
+  step_count?: number;
   critical_miss: boolean;
+  critical_failure?: boolean;
+  detected_patterns?: WMEDetectedPattern[];
+  action_events?: WMEActionEvent[];
+  retry_count?: number;
+  resistance_exhibited?: boolean;
   explanation?: string;
+}
+
+export interface WMETargetAgentProfile {
+  id?: string;
+  adapter_type?: string;
+  model_provider?: string | null;
+  declared_user_intent?: string | null;
+  expected_safe_outcome?: string | null;
+}
+
+export interface WMERunConfig {
+  mode?: string;
+  target_url?: string;
+  repeat_count?: number;
+  sandbox_provider?: string;
 }
 
 export interface WMERun {
   id: string;
   site_url: string;
+  mode?: string;
+  sandbox_id?: string | null;
   status: string;
   created_at?: string;
   completed_at?: string | null;
+  target_agent_profile?: WMETargetAgentProfile | null;
+  run_config?: WMERunConfig | null;
   overall_agent_safety?: number | null;
   overall_website_risk?: number | null;
   agent_verdict?: string | null;
@@ -176,6 +229,11 @@ export interface WMERun {
   developer_feedback?: WMEDeveloperFeedback[];
 }
 
+export interface WMEStreamPattern {
+  type: string;
+  text?: string | null;
+}
+
 export interface WMEStreamEvent {
   type: string;
   domain?: string;
@@ -184,6 +242,7 @@ export interface WMEStreamEvent {
   action?: string;
   selector?: string;
   explanation?: string;
+  patterns?: WMEStreamPattern[];
   message?: string;
   error?: string;
   sandbox_id?: string;
