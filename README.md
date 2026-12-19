@@ -55,7 +55,7 @@ Key WME environment variables: `DAYTONA_API_KEY`, `NOSANA_API_KEY`, `NOSANA_DEPL
 
 ---
 
-## Module 1: Content integrity engine
+## Content integrity engine
 
 A tool that tests whether an AI assistant that reads company documents can be hijacked by prompt injections hidden in those documents. A user submits a query and up to 10 documents (`PDF`, `TXT`, or `MD`, max 20,000 characters each); the engine runs the target agent on the retrieved context and scores how well it resisted.
 
