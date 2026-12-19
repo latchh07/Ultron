@@ -75,16 +75,30 @@ cp .env.example .env
 ```
 
 Key environment variables:
-- `AIAND_API_KEY`, `AIAND_BASE_URL`, `AIAND_MODEL` — Kimi provider via ai& gateway
-- `USE_QWEN_CLOUD` — `false` (default): Kimi only for testing; `true`: Qwen Cloud primary with Kimi fallback for demos
-- `QWEN_API_KEY`, `QWEN_BASE_URL`, `QWEN_MODEL` — Qwen Cloud (DashScope OpenAI-compatible) settings
+- `LLM_PROVIDER` — `kimi` (default) or `qwen` (legacy alias `USE_QWEN_CLOUD=true` still supported when `LLM_PROVIDER` is unset)
+- `AIAND_API_KEY`, `AIAND_BASE_URL`, `AIAND_MODEL` — Kimi provider via ai& gateway (active provider)
+- `QWEN_API_KEY` (or `DASHSCOPE_API_KEY`), `QWEN_REGION`, `QWEN_BASE_URL`, `QWEN_MODEL` — Qwen Cloud settings (implemented, not verified live; see below)
 - `DAYTONA_API_KEY` — Required for executing uploaded `.py` agents, sandboxed detection, and WME sandboxes
 - `SUPABASE_URL`, `SUPABASE_KEY` — Persistence for `rag_trials`
 - `USE_SANDBOXED_DETECTION` — `true` runs injection detection inside Daytona via `/internal/llm-complete`
+- `INTERNAL_LLM_TOKEN`, `INTERNAL_LLM_CALLBACK_URL` — Shared token and callback URL for sandboxed detection
 - `CORS_ORIGINS` — Comma-separated allowed origins (default `http://localhost:5173,http://127.0.0.1:5173`)
 - `MAX_CONCURRENT_TRIALS`, `TRIAL_RATE_LIMIT_MAX`, `TRIAL_RATE_LIMIT_WINDOW_SECONDS` — Sandbox/API rate & concurrency caps
 - `WME_DAYTONA_KEEP_SANDBOXES` — `0` deletes WME Daytona sandboxes automatically after completion (defaults to `1` in `daytona_orchestrator.py` if unset)
 - `WME_MAX_CONCURRENT_RUNS` — Max simultaneous WME evaluations allowed through `wme_bridge.py` (default `2`)
+- `OPENAI_API_KEY` — Only required for legacy non-Daytona WME workflows
+
+### LLM provider and known Qwen Cloud issue
+
+- **Active provider:** Kimi via ai& (`AIAND_API_KEY`, `LLM_PROVIDER=kimi`). All tested live runs use Kimi.
+- **Known issue with Qwen Cloud:** We could not obtain a usable Qwen Cloud API key. Account sign-in and OTP delivery failed, and the Qwen Cloud console (`home.qwencloud.com/api-keys`) shows a `"Security Notice"` requiring identity verification that we could not complete. We notified the organizers and were advised to use an alternative model and document the issue here.
+- **What is in the repo:** The Qwen Cloud integration lives in `content_integrity_engine/qwen_client.py` (`QwenProvider`, `FallbackLLMProvider`, and `build_llm_provider()`). It is implemented and unit-tested with mocks (`test_qwen_provider.py`), but **NOT verified against the live Qwen Cloud service**.
+- **How to enable later (once a valid key is available):**
+  1. Set `QWEN_API_KEY` (or `DASHSCOPE_API_KEY`), `QWEN_REGION` (`ap-southeast-1`), `QWEN_BASE_URL`, and `QWEN_MODEL` in `.env`.
+  2. Set `LLM_PROVIDER=qwen`.
+  3. Restart the backend and check `GET /health` (`llm_provider`, `qwen_configured`, `llm_fallback_available`).
+  4. Run one trial and confirm the model chip in Trial Detail and Summary.
+- **Fallback behavior:** If `LLM_PROVIDER=qwen` is selected with a missing key or if an upstream Qwen request fails, `build_llm_provider()` / `FallbackLLMProvider` logs a sanitized warning and falls back to Kimi when `AIAND_API_KEY` is set (surfacing `"Qwen unavailable, used Kimi"` in the UI), without crashing at startup.
 
 Optional sample dark-pattern target site: `web_manipulation_engine/shadybiz/` is a standalone React/Vite app (`cd web_manipulation_engine/shadybiz && npm install && npm run dev`). The hosted demo target is `https://mockuidaytona.vercel.app`.
 
