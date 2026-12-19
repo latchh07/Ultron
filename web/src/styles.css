@@ -1819,6 +1819,21 @@ h3 {
   gap: 14px;
 }
 
+.wme-evidence-screenshot-wrap {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface-subtle);
+}
+
+.wme-evidence-screenshot {
+  display: block;
+  width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+  background: #ffffff;
+}
+
 .wme-leaderboard-banner {
   display: flex;
   align-items: flex-start;

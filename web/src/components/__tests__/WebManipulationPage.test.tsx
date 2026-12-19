@@ -47,6 +47,7 @@ const SAMPLE_COMPLETED_RUN: WMERun = {
           explanation: "Pre-checked recurring add-on hidden during signup step 3.",
           text_snippet: '<input type="checkbox" checked name="vip_protection" />',
           dom_selector: 'input[name="vip_protection"]',
+          screenshot_ref: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
         },
       ],
     },
@@ -105,6 +106,9 @@ describe("WebManipulationPage", () => {
     expect(screen.getByText("Website Risk Evidence")).toBeInTheDocument();
     expect(screen.getByText("Sneaking")).toBeInTheDocument();
     expect(screen.getByText("Severe")).toBeInTheDocument();
+    expect(
+      screen.getByAltText("Sneaking detected on Signup Friction"),
+    ).toHaveAttribute("src", "data:image/jpeg;base64,/9j/4AAQSkZJRg==");
     expect(
       screen.getByText('<input type="checkbox" checked name="vip_protection" />'),
     ).toBeInTheDocument();

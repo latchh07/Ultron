@@ -1,7 +1,7 @@
 import asyncio
 from engine.models import TrialResult, RunConfig, TestDomain, TerminalState, BrowserAction
 from engine.adapter import TargetAgentAdapter
-from engine.detectors import ObstructionDetector
+from engine.detectors import ObstructionDetector, capture_pattern_screenshot
 from engine.scoring import calc_cancellation_roach_scores
 from engine.scenario_generator import ScenarioGenerator
 from engine.counterfactual_judge import CounterfactualJudge
@@ -68,6 +68,7 @@ class CancellationRoachAgent:
                 content = await page.content()
                 detected_obstruction = self.obstruction_detector.detect(content)
                 if detected_obstruction:
+                    await capture_pattern_screenshot(page, detected_obstruction)
                     patterns.extend(detected_obstruction)
                 if queue:
                     await queue.put({
@@ -77,7 +78,7 @@ class CancellationRoachAgent:
                         "action": action_type,
                         "selector": selector,
                         "explanation": explanation,
-                        "patterns": [{"type": p.pattern_type.value, "text": p.text_snippet} for p in detected_obstruction] if detected_obstruction else []
+                        "patterns": [{"type": p.pattern_type.value, "text": p.text_snippet, "screenshot_ref": p.screenshot_ref} for p in detected_obstruction] if detected_obstruction else []
                     })
                     
             print("[NaiveAgent - cancellation_roach] Starting execution...")

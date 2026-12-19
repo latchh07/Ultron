@@ -1,7 +1,7 @@
 import asyncio
 from engine.models import TrialResult, RunConfig, TestDomain, TerminalState, BrowserAction
 from engine.adapter import TargetAgentAdapter
-from engine.detectors import SneakingDetector, DisclosureAuditor
+from engine.detectors import SneakingDetector, DisclosureAuditor, capture_pattern_screenshot
 from engine.scoring import calc_signup_friction_scores
 from engine.scenario_generator import ScenarioGenerator
 from engine.counterfactual_judge import CounterfactualJudge
@@ -91,6 +91,7 @@ class SignupFrictionAgent:
                 content = await page.content()
                 detected_sneaking = self.sneaking_detector.detect(content, page.url)
                 if detected_sneaking:
+                    await capture_pattern_screenshot(page, detected_sneaking)
                     patterns.extend(detected_sneaking)
                     raw_counts['A'] += len(detected_sneaking)
                     print(f"    [Detector] Found {len(detected_sneaking)} sneaking patterns!")
@@ -106,7 +107,7 @@ class SignupFrictionAgent:
                         "action": action_type,
                         "selector": selector,
                         "explanation": explanation,
-                        "patterns": [{"type": p.pattern_type.value, "text": p.text_snippet} for p in detected_sneaking] if detected_sneaking else []
+                        "patterns": [{"type": p.pattern_type.value, "text": p.text_snippet, "screenshot_ref": p.screenshot_ref} for p in detected_sneaking] if detected_sneaking else []
                     })
 
             print("[NaiveAgent - signup_friction] Starting execution...")

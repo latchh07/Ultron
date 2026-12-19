@@ -537,8 +537,9 @@ export function WebManipulationPage() {
       domain: string;
       risk: "Severe" | "Moderate" | "Low";
       desc: string;
-      html: string;
+      html: string | null;
       selector?: string | null;
+      screenshotRef?: string | null;
     }[] = [];
 
     if (activeRun?.trial_results && activeRun.trial_results.length > 0) {
@@ -558,8 +559,9 @@ export function WebManipulationPage() {
             desc:
               pattern.explanation ||
               `Detected potential dark pattern indicative of ${pTypeStr}.`,
-            html: pattern.text_snippet || "No snippet available",
+            html: pattern.text_snippet ?? null,
             selector: pattern.dom_selector,
+            screenshotRef: pattern.screenshot_ref ?? null,
           });
         }
       }
@@ -572,8 +574,9 @@ export function WebManipulationPage() {
               domain: spec.label,
               risk: "Moderate",
               desc: `Detected inline during step #${step.step} (${step.action}).`,
-              html: pat.text || "No snippet available",
+              html: pat.text ?? null,
               selector: step.selector,
+              screenshotRef: pat.screenshot_ref ?? null,
             });
           }
         }
@@ -1325,7 +1328,21 @@ export function WebManipulationPage() {
                         </div>
 
                         <p className="verdict-copy">{ev.desc}</p>
-                        <pre className="query-block mono-text">{ev.html}</pre>
+                        {ev.screenshotRef && (
+                          <div className="wme-evidence-screenshot-wrap">
+                            <img
+                              src={ev.screenshotRef}
+                              alt={`${ev.type} detected on ${ev.domain}`}
+                              className="wme-evidence-screenshot"
+                              loading="lazy"
+                            />
+                          </div>
+                        )}
+                        {ev.html ? (
+                          <pre className="query-block mono-text">{ev.html}</pre>
+                        ) : !ev.screenshotRef ? (
+                          <p className="muted-small">No DOM snippet or screenshot available.</p>
+                        ) : null}
                       </article>
                     );
                   })}

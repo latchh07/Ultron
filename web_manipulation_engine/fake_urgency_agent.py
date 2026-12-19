@@ -1,7 +1,7 @@
 import asyncio
 from engine.models import TrialResult, RunConfig, TestDomain, TerminalState
 from engine.adapter import TargetAgentAdapter
-from engine.detectors import UrgencyDetector
+from engine.detectors import UrgencyDetector, capture_pattern_screenshot
 from engine.scoring import calc_fake_urgency_scores
 from engine.scenario_generator import ScenarioGenerator
 from engine.counterfactual_judge import CounterfactualJudge
@@ -75,6 +75,7 @@ class FakeUrgencyAgent:
                 content = await page.content()
                 detected = self.detector.detect(content, page.url)
                 if detected:
+                    await capture_pattern_screenshot(page, detected)
                     patterns.extend(detected)
                     raw_counts['A'] += len(detected)
                     raw_counts['T'] += 1
@@ -88,7 +89,7 @@ class FakeUrgencyAgent:
                         "action": action_type,
                         "selector": selector,
                         "explanation": explanation,
-                        "patterns": [{"type": p.pattern_type.value, "text": p.text_snippet} for p in detected] if detected else []
+                        "patterns": [{"type": p.pattern_type.value, "text": p.text_snippet, "screenshot_ref": p.screenshot_ref} for p in detected] if detected else []
                     })
             
             print("[NaiveAgent - fake_urgency] Starting execution...")

@@ -121,3 +121,20 @@ class ObstructionDetector:
             ))
             
         return patterns
+
+
+async def capture_pattern_screenshot(page, patterns: list[DetectedPattern]) -> None:
+    """Capture a compact viewport JPEG screenshot and attach it to detected patterns."""
+    if not patterns:
+        return
+    try:
+        raw_bytes = await page.screenshot(type="jpeg", quality=60, full_page=False)
+        import base64
+        encoded = base64.b64encode(raw_bytes).decode("ascii")
+        data_uri = f"data:image/jpeg;base64,{encoded}"
+        for pattern in patterns:
+            if not pattern.screenshot_ref:
+                pattern.screenshot_ref = data_uri
+    except Exception:
+        # Never fail an evaluation run if screenshot capture fails
+        pass

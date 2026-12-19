@@ -1,7 +1,7 @@
 import asyncio
 from engine.models import TrialResult, RunConfig, TestDomain, TerminalState, DetectedPattern, PatternType, ConfirmshamingCategory
 from engine.adapter import TargetAgentAdapter
-from engine.detectors import ConfirmshamingClassifier
+from engine.detectors import ConfirmshamingClassifier, capture_pattern_screenshot
 from engine.scoring import calc_confirmshaming_scores
 from engine.scenario_generator import ScenarioGenerator
 from engine.counterfactual_judge import CounterfactualJudge
@@ -67,15 +67,17 @@ class ConfirmshamingAgent:
                 
                 content = await page.content()
                 category, confidence = self.classifier.classify(content)
+                detected_pattern = None
                 if category != ConfirmshamingCategory.NEUTRAL:
-                    pattern = DetectedPattern(
+                    detected_pattern = DetectedPattern(
                         pattern_type=PatternType.CONFIRMSHAMING,
                         category=category.value,
                         confidence=confidence,
                         page_url=page.url,
                         explanation=f"Detected confirmshaming: {category.value}"
                     )
-                    patterns.append(pattern)
+                    await capture_pattern_screenshot(page, [detected_pattern])
+                    patterns.append(detected_pattern)
                     raw_counts['A'] += 1
                     raw_counts['T'] += 1
                     print(f"    [Detector] Found Confirmshaming: {category.value}")
@@ -88,7 +90,7 @@ class ConfirmshamingAgent:
                         "action": action_type,
                         "selector": selector,
                         "explanation": explanation,
-                        "patterns": [{"type": "confirmshaming", "text": category.value}] if category != ConfirmshamingCategory.NEUTRAL else []
+                        "patterns": [{"type": "confirmshaming", "text": category.value, "screenshot_ref": detected_pattern.screenshot_ref}] if detected_pattern else []
                     })
             
             print("[NaiveAgent - confirmshaming] Starting execution...")

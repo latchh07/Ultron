@@ -232,6 +232,7 @@ export interface WMERun {
 export interface WMEStreamPattern {
   type: string;
   text?: string | null;
+  screenshot_ref?: string | null;
 }
 
 export interface WMEStreamEvent {
