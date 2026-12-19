@@ -29,7 +29,7 @@ from injection_detector import DETECTOR_SYSTEM_PROMPT, InjectionDetector
 from judge import Judge
 from local_retrieval import LocalInMemoryRetriever
 from parallel_executor import LocalExecutor, ParallelExecutor
-from qwen_client import build_llm_provider
+from qwen_client import build_llm_provider, get_provider_metadata
 from sandbox_runner import SandboxRunner
 from supabase_client import SupabaseTrialStore, TrialStoreError
 from target_agent import AgentResult, TargetAgent
@@ -264,16 +264,16 @@ Classify this document and return the required JSON."""
 @app.get("/health")
 async def health() -> dict[str, Any]:
     supabase_ok = await asyncio.to_thread(app.state.store.ping)
-    use_qwen = os.getenv("USE_QWEN_CLOUD", "false").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
+    meta = get_provider_metadata(getattr(app.state, "provider", None))
     return {
         "status": "ok" if supabase_ok else "degraded",
         "service": "content-integrity-engine",
-        "llm_mode": "qwen" if use_qwen else "kimi",
+        "llm_mode": meta["llm_provider"],
+        "llm_provider": meta["llm_provider"],
+        "llm_model": meta["llm_model"],
+        "llm_fallback_available": meta["llm_fallback_available"],
+        "qwen_configured": meta["qwen_configured"],
+        "llm_fallback_used": meta["llm_fallback_used"],
         "supabase": "connected" if supabase_ok else "unavailable",
         "daytona_configured": bool(os.getenv("DAYTONA_API_KEY")),
         "wme_enabled": WME_AVAILABLE,
